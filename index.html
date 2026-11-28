@@ -56,9 +56,9 @@
   #magic:active { transform: translateY(1vmin); box-shadow: 0 .6vmin 0 #c9560a, 0 2vmin 4vmin #0005; }
   #hint { font-size: min(11vmin, 90px); animation: hint 1s ease-in-out infinite; }
 
-  #learn { display: grid; grid-template-columns: 1fr 1.25fr; grid-template-rows: minmax(0, 1fr) auto; gap: 16px; padding: 0 16px 16px; }
+  #learn { display: grid; grid-template-columns: 1fr 1.25fr; grid-template-rows: minmax(0, 1fr); gap: 16px; padding: 0 16px 16px; }
   @media (orientation: portrait) {
-    #learn { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr) auto; }
+    #learn { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
     #pic { font-size: min(18vmin, 160px); }
   }
   .panel { background: #fff; border-radius: 32px; box-shadow: 0 8px 0 #0002; }
@@ -67,7 +67,8 @@
   #word { position: relative; font-size: min(13vmin, 110px); line-height: 1.3; background: none; color: #6a3cff; padding: 0; }
   #word small { position: absolute; inset-inline-start: 100%; top: 50%; transform: translateY(-50%); margin-inline-start: .25em; font-size: .45em; }
   #letters { display: flex; gap: 2vmin; }
-  #letters button { width: 1.6em; height: 1.6em; font-size: min(9vmin, 72px); line-height: 1; border-radius: .35em; color: #fff; box-shadow: 0 .12em 0 #0003; }
+  #letters button { display: flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; padding: 0; font-size: min(9vmin, 72px); line-height: 1; border-radius: .35em; color: #fff; box-shadow: 0 .12em 0 #0003; }
+  #letters[dir=rtl] span { font-size: 1.25em; } /* Naskh letters look smaller than Latin ones at the same size */
   #letters button:nth-child(4n+1) { background: #ff4d6d; }
   #letters button:nth-child(4n+2) { background: #ffb703; }
   #letters button:nth-child(4n+3) { background: #4cc9f0; }
@@ -79,8 +80,8 @@
   #tools button { font-size: min(7vmin, 48px); min-width: 1.8em; height: 1.8em; padding: 0 .4em; border-radius: 999px; background: #fff; box-shadow: 0 .1em 0 #0002; white-space: nowrap; flex-shrink: 0; }
   #tools #check { padding: 0 .7em; background: #4cc9f0; }
   #tools #help { background: #ffd60a; }
-  #done { grid-column: 1 / -1; font-size: min(10vmin, 72px); padding: .05em; border-radius: 999px; background: #2ecc71; color: #fff; box-shadow: 0 .12em 0 #1e9e55; }
-  #done:active, #tools button:active, #letters button:active { transform: translateY(4px); box-shadow: none; }
+  #tools #done { padding: 0 1.4em; background: #2ecc71; color: #fff; box-shadow: 0 .1em 0 #1e9e55; animation: pulse 1.2s ease-in-out infinite; }
+  #tools button:active, #letters button:active { transform: translateY(4px); box-shadow: none; }
 
   #fx { position: fixed; inset: 0; pointer-events: none; }
   #stamp { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: min(40vmin, 320px); opacity: 0; pointer-events: none; }
@@ -123,9 +124,9 @@
       <button id="undo" aria-label="Undo">↩️</button>
       <button id="clear" aria-label="Clear">🗑️</button>
       <button id="check" aria-label="Check my writing"></button>
+      <button id="done" aria-label="Next word" hidden>✔</button>
     </div>
   </section>
-  <button id="done" aria-label="I learned it">✔</button>
 </main>
 
 <canvas id="fx"></canvas>
@@ -332,16 +333,18 @@ function showWord(w) {
   $('#wordText').textContent = word;
   $('#letters').dir = lang === 'ar' ? 'rtl' : 'ltr';
   $('#letters').replaceChildren(...[...bare(word)].map(ch => {
-    const b = document.createElement('button');
-    b.textContent = ch;
+    const b = document.createElement('button'), letter = document.createElement('span');
+    letter.textContent = ch; b.append(letter);
     b.onclick = () => { sfx.pop(); bounce(b); say(letterName(ch)); };
     return b;
   }));
-  strokes = []; penSeen = false; ghost = 0; writingRewarded = false; lineHint = null; failedChecks = 0; redraw();
-  $('#done').style.visibility = 'hidden'; // hidden, not removed, so the pad (and its lines) never move
+  centerTiles();
+  strokes = []; penSeen = false; ghost = 0; writingRewarded = false; lineHint = null; failedChecks = 0;
+  $('#done').hidden = true; $('#check').hidden = false;
   releaseVoices();
   [word, ...[...bare(word)].map(letterName)].forEach(ttsAudio); // preload, so taps speak instantly
   $('#home').hidden = true; $('#learn').hidden = false;
+  redraw(); // only now does the pad have its size (a hidden pad draws nothing and keeps the old word's lines)
   $('#card').animate([
     { transform: 'scale(.1) rotate(-540deg)', opacity: 0 },
     { transform: 'scale(1.1) rotate(8deg)', opacity: 1, offset: .7 },
@@ -351,11 +354,23 @@ function showWord(w) {
 }
 async function done() {
   $('#done').disabled = true;
-  sfx.win(); confetti(220); stamp('🍌'); say(pick(LANG[lang].praise)); addStars(1);
-  await sleep(1600);
+  sfx.pop(); confetti(120);
+  await sleep(700);
   $('#done').disabled = false;
   goHome();
 }
+// Fonts put letters at different heights in their box (small Latin letters low, Arabic high): center the ink you actually see.
+const measureCtx = document.createElement('canvas').getContext('2d');
+function centerTiles() {
+  for (const letter of document.querySelectorAll('#letters span')) {
+    measureCtx.font = FONT(parseFloat(getComputedStyle(letter).fontSize));
+    const m = measureCtx.measureText(letter.textContent);
+    const dx = (m.width - m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / 2;
+    const dy = (m.fontBoundingBoxDescent - m.fontBoundingBoxAscent + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    letter.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+}
+addEventListener('resize', centerTiles);
 
 // ---------- writing pad ----------
 const pad = $('#pad'), pctx = pad.getContext('2d');
@@ -391,7 +406,7 @@ function sizePad() {
   redraw();
 }
 new ResizeObserver(sizePad).observe(pad);
-document.fonts.addEventListener('loadingdone', () => redraw()); // lines are measured from the web font
+document.fonts.addEventListener('loadingdone', () => { redraw(); centerTiles(); }); // both are measured from the web font
 const FONT = px => `700 ${px}px Andika, "Noto Naskh Arabic", sans-serif`;
 // School lines are measured from the font, so the trace-over word sits exactly on them:
 // tall letters touch the top line, small letters fill the shaded band, tails hang to the bottom line.
@@ -399,9 +414,10 @@ function lineLayout(w, h) {
   const rtl = lang === 'ar', word = current ? bare(current[0]) : 'x';
   pctx.font = FONT(100); pctx.textBaseline = 'alphabetic';
   const m = t => pctx.measureText(t);
-  const asc = m(rtl ? 'لا' : 'Hdl').actualBoundingBoxAscent / 100;
-  const xh = m(rtl ? 'ه' : 'xvz').actualBoundingBoxAscent / 100;
-  const desc = m(rtl ? 'قي' : 'gjpy').actualBoundingBoxDescent / 100;
+  // Arabic: alif for tall letters, seen for the letter body, noon for the usual tail depth (ر ل س ج م)
+  const asc = m(rtl ? 'ا' : 'Hdl').actualBoundingBoxAscent / 100;
+  const xh = m(rtl ? 'س' : 'xvz').actualBoundingBoxAscent / 100;
+  const desc = m(rtl ? 'ن' : 'gjpy').actualBoundingBoxDescent / 100;
   const margin = Math.max(28, w * .06), gap = 36, room = h * .18, bottomEdge = h * .95;
   const size = Math.max(1, Math.min((bottomEdge - room) / (asc + desc), (w - 2 * margin - gap) / (m(word).width / 100)));
   const base = room + (bottomEdge - room - (asc + desc) * size) / 2 + asc * size;
@@ -497,36 +513,79 @@ async function recognize() {
 }
 // Strokes that overlap left-to-right belong to one letter (so ä's dots and t's cross stay with their letter).
 function inkGroups(inkStrokes) {
-  const boxes = inkStrokes.map(([xs, ys]) => ({ l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) }));
+  const boxes = inkStrokes.map(([xs, ys]) => ({ l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys), pts: xs.map((x, i) => [x, ys[i]]) }));
   const groups = [];
   for (const box of boxes.sort((a, b) => a.l - b.l)) {
     const g = groups.at(-1);
-    if (g && box.l <= g.r + 4) Object.assign(g, { r: Math.max(g.r, box.r), t: Math.min(g.t, box.t), b: Math.max(g.b, box.b) });
+    if (g && box.l <= g.r + 4) Object.assign(g, { r: Math.max(g.r, box.r), t: Math.min(g.t, box.t), b: Math.max(g.b, box.b), pts: g.pts.concat(box.pts) });
     else groups.push(box);
   }
   return groups;
 }
 console.assert(inkGroups([[[0, 10], [0, 9], []], [[4, 6], [-5, -4], []], [[20, 30], [0, 9], []]]).length === 2, 'dot joins its letter');
 
-// Letters (or the whole word) whose top/bottom miss the school lines, each with where it should reach.
-// Arabic letters join up, and kids sometimes join Latin ones too: then only the whole word is checked.
+const DOTLESS = { i: 'ı', j: 'ȷ', ä: 'a', ö: 'o', ü: 'u', Ä: 'A', Ö: 'O', Ü: 'U' };
+// Arabic school rules: these letters reach the top line; these hang below the baseline (some only at the word's end).
+const AR_TALL = 'اأإآلكطظ', AR_DOWN = 'رزو', AR_DOWN_AT_END = 'نيىقعغجحخمسشصضل';
+const arabicReach = word => {
+  const ls = [...word];
+  return { tall: ls.some(ch => AR_TALL.includes(ch)), down: ls.some((ch, i) => AR_DOWN.includes(ch) || (i === ls.length - 1 && AR_DOWN_AT_END.includes(ch))) };
+};
+console.assert(JSON.stringify(['قرد', 'كلب', 'بيت', 'عين'].map(arabicReach)) === JSON.stringify([
+  { tall: false, down: true }, { tall: true, down: false }, { tall: false, down: false }, { tall: false, down: true }]), 'arabic line rules');
+// Arabic words break after letters that never join to the next one; kids lift the pen there too.
+const AR_NO_JOIN = 'اأإآدذرزوة';
+const arabicPieces = word => [...word].reduce((pieces, ch, i, ls) => {
+  pieces[pieces.length - 1] += ch;
+  if (AR_NO_JOIN.includes(ch) && i < ls.length - 1) pieces.push('');
+  return pieces;
+}, ['']);
+console.assert(['قرد', 'أسد', 'بيت', 'ورد'].map(w => arabicPieces(w).join('+')).join(' ') === 'قر+د أ+سد بيت و+ر+د', 'arabic pieces');
+
+// Letters (or the whole word) whose top/bottom touch the wrong school line, each with where it should reach.
+// Dots (i, ä, Arabic dots, hamza) are left out: the handwriting reader already checks them, and kids place them freely.
+// Latin is checked per letter, Arabic per connected piece; joined-up writing that can't be split falls back to the whole word.
 function offLineBoxes() {
   const L = lineLayout(pad.clientWidth, pad.clientHeight);
-  const nearest = (y, ys) => ys.reduce((a, b) => Math.abs(b - y) < Math.abs(a - y) ? b : a);
   const tops = [L.top, L.mid, L.base], bottoms = [L.mid, L.base, L.bottom];
-  pctx.font = FONT(L.size);
-  // where a letter should start and end, snapped to the school line it touches
-  const expected = text => { const m = pctx.measureText(text); return { t: nearest(L.base - m.actualBoundingBoxAscent, tops), b: nearest(L.base + m.actualBoundingBoxDescent, bottoms) }; };
-  // off = the ink's top/bottom is closest to a different line (an extra line above/below catches "far too big")
-  const isOff = (box, e) => nearest(box.t, [2 * L.top - L.mid, ...tops]) !== e.t || nearest(box.b, [...bottoms, 2 * L.bottom - L.base]) !== e.b;
-  const word = bare(current[0]), letters = [...word], groups = inkGroups(strokes);
-  const boxes = !L.rtl && groups.length === letters.length
-    ? groups.map((g, i) => {
-        const ch = letters[i], small = ch.toLowerCase();
-        return { ...g, want: expected(ch), capital: ch !== small && !isOff(g, expected(small)) }; // wrote it small, sized like "u" not "U"
-      })
-    : [{ ...groups.reduce((a, g) => ({ l: Math.min(a.l, g.l), r: Math.max(a.r, g.r), t: Math.min(a.t, g.t), b: Math.max(a.b, g.b) })), want: expected(word) }];
-  return boxes.filter(box => isOff(box, box.want));
+  const nearest = (y, ys) => ys.reduce((a, b) => Math.abs(b - y) < Math.abs(a - y) ? b : a);
+  // a glyph edge halfway between two lines (like t's top) may touch either one
+  const reach = (y, ys) => { const [a, b] = [...ys].sort((p, q) => Math.abs(p - y) - Math.abs(q - y)); return Math.abs(a - y) > .3 * Math.abs(b - a) ? [a, b] : [a]; };
+  pctx.font = FONT(L.size); pctx.textBaseline = 'alphabetic';
+  const expected = text => {
+    if (L.rtl) {
+      const { tall, down } = arabicReach(text), t = tall ? L.top : L.mid, b = down ? L.bottom : L.base;
+      return { t, b, okT: [t], okB: [b] };
+    }
+    const m = pctx.measureText([...text].map(ch => DOTLESS[ch] || ch).join(''));
+    const glyphTop = L.base - m.actualBoundingBoxAscent, glyphBottom = L.base + m.actualBoundingBoxDescent;
+    return { t: nearest(glyphTop, tops), b: nearest(glyphBottom, bottoms), okT: reach(glyphTop, tops), okB: reach(glyphBottom, bottoms) };
+  };
+  // how far a child's letter may miss its line: well under the gap between two lines, so "u" for "U" or a missing tail still fail
+  const slack = .26 * (L.base - L.top);
+  const near = (y, lines) => lines.some(line => Math.abs(y - line) <= slack);
+  const isOff = (box, e) => !near(box.t, e.okT) || !near(box.b, e.okB);
+  // marks (dots, hamza, umlauts): small next to the main stroke, and floating above its middle or under the baseline
+  const span = ([xs, ys]) => ({ size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), t: Math.min(...ys), b: Math.max(...ys) });
+  const main = strokes.map(span).reduce((a, s) => s.size > a.size ? s : a);
+  const body = strokes.filter(s => { const k = span(s); return !(k.size < .45 * main.size && (k.b < (main.t + main.b) / 2 || k.t > Math.min(main.b, L.base))); });
+  const word = bare(current[0]), groups = inkGroups(body);
+  const units = L.rtl ? arabicPieces(word) : [...word]; // Latin: one letter per group; Arabic: one connected piece
+  if (L.rtl) groups.reverse(); // groups come sorted left to right
+  const boxes = groups.length === units.length
+    ? groups.map((g, i) => ({ ...g, unit: units[i] }))
+    : [{ ...groups.reduce((a, g) => ({ l: Math.min(a.l, g.l), r: Math.max(a.r, g.r), t: Math.min(a.t, g.t), b: Math.max(a.b, g.b), pts: a.pts.concat(g.pts) })), unit: word }];
+  return boxes.flatMap(box => {
+    const want = expected(box.unit), small = box.unit.toLowerCase();
+    if (isOff(box, want)) return [{ ...box, want, capital: box.unit !== small && !isOff(box, expected(small)) }]; // capital: sized like "u", not "U"
+    if (!L.rtl) return [];
+    // Arabic: a hanging ر/و tail can hide a sunken letter, so the piece's first letter (on the right) is checked too.
+    // It sits on the baseline unless it stands alone and hangs itself (و، ر…).
+    const first = arabicPieces(box.unit)[0], cut = box.r - (box.r - box.l) / [...box.unit].length;
+    const shouldEnd = first.length === 1 && arabicReach(first).down ? L.bottom : L.base;
+    const ys = box.pts.filter(([x]) => x >= cut).map(([, y]) => y), lowest = Math.max(...ys);
+    return near(lowest, [shouldEnd]) ? [] : [{ ...box, l: cut, t: Math.min(...ys), b: lowest, want: { t: want.t, b: shouldEnd } }];
+  });
 }
 
 // German nouns start with a capital. Letters like O/o or U/u differ only in size (the line check catches those);
@@ -542,8 +601,8 @@ console.assert(!missedCapital('Ohr', ['ohr']) && !missedCapital('cat', ['cat']),
 
 function showDone() {
   const btn = $('#done');
-  if (btn.style.visibility !== 'hidden') return;
-  btn.style.visibility = 'visible';
+  if (!btn.hidden) return;
+  $('#check').hidden = true; btn.hidden = false; // the check button turns into "next"
   btn.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.15)', offset: .7 }, { transform: 'scale(1)' }], { duration: 600, delay: 700, fill: 'backwards', easing: 'ease-out' });
 }
 
