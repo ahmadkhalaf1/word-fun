@@ -435,12 +435,11 @@ function redraw() {
   }
   pctx.setLineDash([]);
 
-  // writing direction: green start dot + arrow pointing the way to write
-  const arrowY = L.top / 2, arrowEnd = w - L.startX - L.dir * 30;
-  pctx.fillStyle = pctx.strokeStyle = '#2ecc71aa'; pctx.lineWidth = 6; pctx.lineCap = 'round';
+  // writing direction: a short arrow at the side where writing starts
+  const arrowY = L.top / 2, arrowEnd = L.startX + L.dir * Math.min(100, w * .15);
+  pctx.fillStyle = pctx.strokeStyle = '#2ecc71aa'; pctx.lineWidth = 4; pctx.lineCap = 'round';
   pctx.beginPath(); pctx.moveTo(L.startX, arrowY); pctx.lineTo(arrowEnd, arrowY); pctx.stroke();
-  pctx.beginPath(); pctx.moveTo(arrowEnd + L.dir * 28, arrowY); pctx.lineTo(arrowEnd, arrowY - 16); pctx.lineTo(arrowEnd, arrowY + 16); pctx.fill();
-  pctx.beginPath(); pctx.arc(L.startX, (L.mid + L.base) / 2, 12, 0, 7); pctx.fill();
+  pctx.beginPath(); pctx.moveTo(arrowEnd + L.dir * 16, arrowY); pctx.lineTo(arrowEnd, arrowY - 10); pctx.lineTo(arrowEnd, arrowY + 10); pctx.fill();
 
   if (ghost && current) {
     const word = bare(current[0]);
