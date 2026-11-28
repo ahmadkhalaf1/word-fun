@@ -143,13 +143,19 @@
 const WORDS = {
   en: [['cat','🐱'],['dog','🐶'],['pig','🐷'],['cow','🐮'],['fox','🦊'],['owl','🦉'],['bee','🐝'],['ant','🐜'],['bat','🦇'],['hen','🐔'],
        ['sun','☀️'],['bus','🚌'],['car','🚗'],['van','🚐'],['egg','🥚'],['cup','🥤'],['hat','🎩'],['cap','🧢'],['bed','🛏️'],['key','🔑'],
-       ['pen','🖊️'],['box','📦'],['map','🗺️'],['ear','👂'],['eye','👁️'],['leg','🦵'],['pie','🥧'],['web','🕸️'],['net','🥅'],['ice','🧊'],['ape','🦍']],
+       ['pen','🖊️'],['box','📦'],['map','🗺️'],['ear','👂'],['eye','👁️'],['leg','🦵'],['pie','🥧'],['web','🕸️'],['net','🥅'],['ice','🧊'],['ape','🦍'],
+       ['rat','🐀'],['ram','🐏'],['bug','🐛'],['hog','🐗'],['nut','🥜'],['tea','🍵'],['mug','☕'],['pot','🍲'],['pan','🍳'],['bag','👜'],
+       ['gem','💎'],['bow','🏹'],['axe','🪓'],['boy','👦'],['sea','🌊'],['tub','🛁'],['pin','📌'],['jet','✈️'],['toy','🧸'],['arm','💪']],
   de: [['Hut','🎩'],['Bus','🚌'],['Zug','🚆'],['Eis','🍦'],['Ohr','👂'],['Arm','💪'],['Bär','🐻'],['Hai','🦈'],['Kuh','🐮'],['Reh','🦌'],
        ['Uhu','🦉'],['Tor','🥅'],['Rad','🚲'],['Tee','🍵'],['Fuß','🦶'],['Ski','🎿'],['Axt','🪓'],['Ufo','🛸'],['Bad','🛁'],['Oma','👵'],
-       ['Opa','👴'],['Tür','🚪'],['Uhr','⏰'],['Lok','🚂']],
+       ['Opa','👴'],['Tür','🚪'],['Uhr','⏰'],['Lok','🚂'],['Wal','🐳'],['Ara','🦜'],['Fee','🧚'],['Tal','🏞️'],['See','🌊'],['Heu','🌾'],
+       ['Jet','✈️'],['Dom','⛪'],['Tau','💧']],
   ar: [['قَلَم','✏️'],['بَاب','🚪'],['بَيْت','🏠'],['شَمْس','☀️'],['قَمَر','🌙'],['نَمِر','🐯'],['أَسَد','🦁'],['فِيل','🐘'],['جَمَل','🐫'],['كَلْب','🐶'],
        ['قِطَّة','🐱'],['سَمَك','🐟'],['بَحْر','🌊'],['نَحْل','🐝'],['وَرْد','🌹'],['عَيْن','👁️'],['أُذُن','👂'],['مَوْز','🍌'],['خُبْز','🍞'],['دِيك','🐓'],
-       ['بَطَّة','🦆'],['كُرَة','⚽'],['ثَلْج','❄️'],['فَأْر','🐭'],['عِنَب','🍇'],['جَبَل','⛰️'],['مَطَر','🌧️'],['نَخْل','🌴'],['لَبَن','🥛'],['قِرْد','🐒']],
+       ['بَطَّة','🦆'],['كُرَة','⚽'],['ثَلْج','❄️'],['فَأْر','🐭'],['عِنَب','🍇'],['جَبَل','⛰️'],['مَطَر','🌧️'],['نَخْل','🌴'],['لَبَن','🥛'],['قِرْد','🐒'],
+       ['ذِئْب','🐺'],['ثَوْر','🐂'],['حُوت','🐋'],['صَقْر','🦅'],['غَنَم','🐑'],['قِرْش','🦈'],['قَلْب','❤️'],['أَنْف','👃'],['رِجْل','🦵'],['عَسَل','🍯'],
+       ['جُبْن','🧀'],['أَرُزّ','🍚'],['بَصَل','🧅'],['جَزَر','🥕'],['نَار','🔥'],['نَجْم','⭐'],['بَرْق','⚡'],['زَهْر','🌸'],['شَجَر','🌳'],['طَبْل','🥁'],
+       ['جَرَس','🔔'],['عَلَم','🚩']],
 };
 const LANG = {
   en: { tts: 'en-US', check: 'Check', praise: ['Great!', 'Awesome!', 'Super!', 'Well done!', 'You did it!'], retry: 'Try again!', lines: 'Write on the lines!', capital: 'Start with a capital letter!' },
@@ -157,7 +163,7 @@ const LANG = {
   ar: { tts: 'ar-SA', check: 'صَحِّحْ', praise: ['أَحْسَنْت!', 'مُمْتاز!', 'رائِع!', 'بْرافو!'], retry: 'حاوِلْ مَرَّةً أُخْرى!', lines: 'اُكْتُبْ عَلى السَّطْر!' },
 };
 const AR_NAMES = {
-  'ا':'أَلِف','أ':'أَلِف','إ':'أَلِف','آ':'أَلِف','ء':'هَمْزَة','ب':'باء','ت':'تاء','ث':'ثاء','ج':'جيم','ح':'حاء','خ':'خاء','د':'دال','ذ':'ذال',
+  'ا':'أَلِف','أ':'أَلِف','إ':'أَلِف','آ':'أَلِف','ء':'هَمْزَة','ئ':'هَمْزَة عَلى نَبْرَة','ب':'باء','ت':'تاء','ث':'ثاء','ج':'جيم','ح':'حاء','خ':'خاء','د':'دال','ذ':'ذال',
   'ر':'راء','ز':'زاي','س':'سين','ش':'شين','ص':'صاد','ض':'ضاد','ط':'طاء','ظ':'ظاء','ع':'عَين','غ':'غَين','ف':'فاء','ق':'قاف','ك':'كاف',
   'ل':'لام','م':'ميم','ن':'نون','ه':'هاء','و':'واو','ي':'ياء','ى':'أَلِف مَقْصورَة','ة':'تاء مَرْبوطَة',
 };
@@ -588,24 +594,29 @@ function offLineBoxes() {
   const span = ([xs, ys]) => ({ size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), t: Math.min(...ys), b: Math.max(...ys) });
   const main = strokes.map(span).reduce((a, s) => s.size > a.size ? s : a);
   const body = strokes.filter(s => !isMark(span(s), main, L.base));
-  const word = bare(current[0]), groups = inkGroups(body);
-  const units = L.rtl ? arabicPieces(word) : [...word]; // Latin: one letter per group; Arabic: one connected piece
-  if (L.rtl) groups.reverse(); // groups come sorted left to right
+  const word = bare(current[0]), units = L.rtl ? arabicPieces(word) : [...word]; // Latin: one letter per group; Arabic: one connected piece
+  // Arabic: kids lift the pen between pieces, so one stroke per piece maps straight onto the pieces (right to left),
+  // even when a ر/و tail reaches under the next piece. Otherwise strokes that overlap left-to-right are grouped.
+  const perStroke = body.map(s => inkGroups([s])[0]).sort((a, b) => b.r - a.r);
+  const groups = L.rtl && perStroke.length === units.length ? perStroke : L.rtl ? inkGroups(body).reverse() : inkGroups(body);
   const boxes = groups.length === units.length
     ? groups.map((g, i) => ({ ...g, unit: units[i] }))
     : [{ ...groups.reduce((a, g) => ({ l: Math.min(a.l, g.l), r: Math.max(a.r, g.r), t: Math.min(a.t, g.t), b: Math.max(a.b, g.b), pts: a.pts.concat(g.pts) })), unit: word }];
 
   if (L.rtl) {
     // A piece ending in a hanging letter must go below the line, any other piece must sit on it, and a piece's first
-    // letter (its rightmost slice) sits on it too, so a hanging tail can't hide a sunken letter. A lone ر/و… keeps its head above.
+    // letter sits on it too, so a hanging tail can't hide a sunken or floating letter. A lone ر/و… keeps its head above.
+    // First letter: its 1/n share (which includes where it joins the line) must not float; the right half of that share
+    // must not sink (a narrow first letter like بـ in بر would otherwise let the next letter's tail in).
     const sits = y => Math.abs(y - L.base) <= slack, hangs = y => y >= L.base + .1 * (L.base - L.top);
     const onLine = { t: null, b: L.base }, belowLine = { t: null, b: L.base + .3 * (L.base - L.top) };
     return boxes.flatMap(box => {
       const pieces = arabicPieces(box.unit), shouldHang = pieces.some(p => AR_HANGS.includes(p.at(-1)));
       if (shouldHang ? !hangs(box.b) : !sits(box.b)) return [{ ...box, want: shouldHang ? belowLine : onLine }];
       if (pieces[0].length === 1 && AR_HANGS.includes(pieces[0])) return box.t < L.base ? [] : [{ ...box, want: belowLine }];
-      const cut = box.r - (box.r - box.l) / [...box.unit].length, ys = box.pts.filter(([x]) => x >= cut).map(([, y]) => y);
-      return sits(Math.max(...ys)) ? [] : [{ ...box, l: cut, t: Math.min(...ys), b: Math.max(...ys), want: onLine }];
+      const share = (box.r - box.l) / [...box.unit].length, lowestFrom = x0 => Math.max(...box.pts.filter(([x]) => x >= x0).map(([, y]) => y));
+      const firstLow = lowestFrom(box.r - share);
+      return firstLow >= L.base - slack && lowestFrom(box.r - share / 2) <= L.base + slack ? [] : [{ ...box, l: box.r - share, b: firstLow, want: onLine }];
     });
   }
 
