@@ -68,8 +68,8 @@
   #word { position: relative; font-size: min(13vmin, 110px); line-height: 1.3; background: none; color: #6a3cff; padding: 0; }
   #word small { position: absolute; inset-inline-start: 100%; top: 50%; transform: translateY(-50%); margin-inline-start: .25em; font-size: .45em; }
   #letters { display: flex; gap: 2vmin; }
-  #letters button { display: flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; padding: 0; font-size: min(9vmin, 72px); line-height: 1; border-radius: .35em; color: #fff; box-shadow: 0 .12em 0 #0003; }
-  #letters[dir=rtl] span { font-size: 1.25em; } /* Naskh letters look smaller than Latin ones at the same size */
+  #letters button { display: flex; align-items: center; justify-content: center; min-width: 1.6em; height: 1.6em; padding: 0 .2em; font-size: min(9vmin, 72px); line-height: 1; border-radius: .35em; color: #fff; box-shadow: 0 .12em 0 #0003; }
+  #letters[dir=rtl] span { font-size: 1.5em; } /* Naskh letters (and their joined shapes) look smaller than Latin ones at the same size */
   #letters button:nth-child(4n+1) { background: #ff4d6d; }
   #letters button:nth-child(4n+2) { background: #ffb703; }
   #letters button:nth-child(4n+3) { background: #4cc9f0; }
@@ -339,9 +339,10 @@ function showWord(w) {
   $('#pic').textContent = pic;
   $('#wordText').textContent = word;
   $('#letters').dir = lang === 'ar' ? 'rtl' : 'ltr';
-  $('#letters').replaceChildren(...[...bare(word)].map(ch => {
+  const shapes = lang === 'ar' ? arabicForms(bare(word)) : [...bare(word)];
+  $('#letters').replaceChildren(...[...bare(word)].map((ch, i) => {
     const b = document.createElement('button'), letter = document.createElement('span');
-    letter.textContent = ch; b.append(letter);
+    letter.textContent = shapes[i]; b.append(letter);
     b.onclick = () => { sfx.pop(); bounce(b); say(letterName(ch)); };
     return b;
   }));
@@ -429,8 +430,8 @@ document.fonts.addEventListener('loadingdone', () => { fontFit = null; redraw();
 const FONT = px => `700 ${px}px Andika, "Noto Naskh Arabic", sans-serif`;
 // School lines are measured from the font, so the trace-over word sits exactly on them:
 // tall letters touch the top line, small letters fill the shaded band, tails hang to the bottom line.
-// One set of lines for every word and language, measured from the Latin letters. Arabic letters get their own
-// font size so alif-to-tail spans the same top-to-bottom lines. Cached: it only changes when a web font loads.
+// One layout for every word and language, measured from the Latin letters (Arabic only uses its baseline).
+// Arabic letters get their own font size so alif-to-tail spans the same height. Cached: it only changes when a web font loads.
 let fontFit = null;
 function measureFit() {
   pctx.font = FONT(100); pctx.textBaseline = 'alphabetic';
@@ -453,8 +454,11 @@ function redraw() {
   const w = pad.clientWidth, h = pad.clientHeight, L = lineLayout(w, h), [zoneTop, zoneBottom] = writingZone(L);
   pctx.clearRect(0, 0, w, h);
   pctx.fillStyle = '#eeebf7'; pctx.fillRect(0, 0, w, zoneTop); pctx.fillRect(0, zoneBottom, w, h - zoneBottom); // greyed: no writing here
-  pctx.fillStyle = '#fff4c2'; pctx.fillRect(0, L.mid, w, L.base - L.mid);
-  for (const [y, color, width, dash] of [[L.top, '#a9bcff', 2, []], [L.mid, '#ff9f9f', 2, [12, 10]], [L.base, '#4f6bff', 3, []], [L.bottom, '#a9bcff', 2, []]]) {
+  // Latin: four school lines with the small-letter band shaded. Arabic is written on a single line.
+  if (!L.rtl) { pctx.fillStyle = '#fff4c2'; pctx.fillRect(0, L.mid, w, L.base - L.mid); }
+  const lines = L.rtl ? [[L.base, '#4f6bff', 3, []]]
+    : [[L.top, '#a9bcff', 2, []], [L.mid, '#ff9f9f', 2, [12, 10]], [L.base, '#4f6bff', 3, []], [L.bottom, '#a9bcff', 2, []]];
+  for (const [y, color, width, dash] of lines) {
     pctx.strokeStyle = color; pctx.lineWidth = width; pctx.setLineDash(dash);
     pctx.beginPath(); pctx.moveTo(0, y); pctx.lineTo(w, y); pctx.stroke();
   }
@@ -491,7 +495,7 @@ function redraw() {
     pctx.strokeStyle = '#ff3b5c'; pctx.lineWidth = 4; pctx.setLineDash([10, 8]);
     pctx.strokeRect(box.l - 14, box.t - 14, box.r - box.l + 28, box.b - box.t + 28);
     pctx.setLineDash([]); pctx.strokeStyle = '#2ecc71'; pctx.lineWidth = 8; // green bars: where this letter should start and end
-    for (const y of [box.want.t, box.want.b]) { pctx.beginPath(); pctx.moveTo(box.l - 24, y); pctx.lineTo(box.r + 24, y); pctx.stroke(); }
+    for (const y of [box.want.t, box.want.b]) if (y != null) { pctx.beginPath(); pctx.moveTo(box.l - 24, y); pctx.lineTo(box.r + 24, y); pctx.stroke(); }
   }
 }
 function addPoint(e) {
@@ -559,36 +563,6 @@ const DOTLESS = { i: 'ı', j: 'ȷ', ä: 'a', ö: 'o', ü: 'u', Ä: 'A', Ö: 'O',
 // marks (dots, hamza, umlauts): small next to the main stroke, and floating above its middle or under the baseline
 const isMark = (part, main, baseY) => part.size < .45 * main.size && (part.b < (main.t + main.b) / 2 || part.t > Math.min(main.b, baseY));
 
-// Where the font draws an Arabic piece's body (marks left out), as y on the pad: its top, its bottom, and the bottom
-// of its first letter (the rightmost 1/n of the body, sliced the same way as the child's writing).
-const bodyCanvas = document.createElement('canvas');
-function arabicBody(text, size, baseY) {
-  const g = bodyCanvas.getContext('2d', { willReadFrequently: true }), edge = 4;
-  g.font = FONT(size);
-  const m = g.measureText(text), ascent = Math.ceil(m.actualBoundingBoxAscent);
-  bodyCanvas.width = Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) + 2 * edge;
-  bodyCanvas.height = ascent + Math.ceil(m.actualBoundingBoxDescent) + 2 * edge;
-  const W = bodyCanvas.width, H = bodyCanvas.height, base = edge + ascent;
-  g.font = FONT(size); g.textBaseline = 'alphabetic'; g.fillText(text, edge + m.actualBoundingBoxLeft, base);
-  const px = g.getImageData(0, 0, W, H).data, ink = i => px[i * 4 + 3] >= 100, label = new Int32Array(W * H).fill(-1), parts = [];
-  for (let i = 0; i < W * H; i++) {
-    if (label[i] >= 0 || !ink(i)) continue;
-    let l = W, r = 0, t = H, b = 0; const todo = [i]; label[i] = parts.length;
-    while (todo.length) {
-      const p = todo.pop(), x = p % W, y = p / W | 0;
-      l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y);
-      for (const n of [p - 1, p + 1, p - W, p + W]) if (n >= 0 && n < W * H && label[n] < 0 && ink(n)) { label[n] = parts.length; todo.push(n); }
-    }
-    parts.push({ l, r, t, b, size: Math.max(r - l, b - t) });
-  }
-  const main = parts.reduce((a, p) => p.size > a.size ? p : a), body = parts.map(p => !isMark(p, main, base));
-  const kept = parts.filter((_, k) => body[k]), left = Math.min(...kept.map(p => p.l)), right = Math.max(...kept.map(p => p.r));
-  const cut = right - (right - left) / [...text].length;
-  let firstBottom = 0;
-  for (let i = 0; i < W * H; i++) if (label[i] >= 0 && body[label[i]] && i % W >= cut) firstBottom = Math.max(firstBottom, i / W | 0);
-  const toPad = y => baseY + y - base;
-  return { t: toPad(Math.min(...kept.map(p => p.t))), b: toPad(Math.max(...kept.map(p => p.b))), firstBottom: toPad(firstBottom) };
-}
 // Arabic words break after letters that never join to the next one; kids lift the pen there too.
 const AR_NO_JOIN = 'اأإآدذرزوة';
 const arabicPieces = word => [...word].reduce((pieces, ch, i, ls) => {
@@ -597,34 +571,20 @@ const arabicPieces = word => [...word].reduce((pieces, ch, i, ls) => {
   return pieces;
 }, ['']);
 console.assert(['قرد', 'أسد', 'بيت', 'ورد'].map(w => arabicPieces(w).join('+')).join(' ') === 'قر+د أ+سد بيت و+ر+د', 'arabic pieces');
+// Each letter as it looks inside the word, shown with the joining stroke (قمر → قـ ـمـ ـر), so the tiles match the word.
+const arabicForms = word => [...word].map((ch, i, ls) =>
+  (i > 0 && !AR_NO_JOIN.includes(ls[i - 1]) ? 'ـ' : '') + ch + (i < ls.length - 1 && !AR_NO_JOIN.includes(ch) ? 'ـ' : ''));
+console.assert(arabicForms('قمر').join(' ') === 'قـ ـمـ ـر' && arabicForms('ورد').join(' ') === 'و ر د', 'arabic letter forms');
+// Arabic (Naskh) is written on one line: every letter sits on it, and these hang below it in their end or standalone
+// form. In a connected piece only the last letter has that form (ر ز و never join forward, so they always end a piece).
+const AR_HANGS = 'جحخرزسشصضعغقلمنوىي';
 
-// Letters (or the whole word) whose top/bottom touch the wrong school line, each with where it should reach.
+// Letters (or pieces) written off the lines, each with where it should start and end (want.t / want.b; null = no limit).
 // Dots (i, ä, Arabic dots, hamza) are left out: the handwriting reader already checks them, and kids place them freely.
 // Latin is checked per letter, Arabic per connected piece; joined-up writing that can't be split falls back to the whole word.
 function offLineBoxes() {
   const L = lineLayout(pad.clientWidth, pad.clientHeight);
-  const tops = [L.top, L.mid, L.base], bottoms = [L.mid, L.base, L.bottom];
-  const nearest = (y, ys) => ys.reduce((a, b) => Math.abs(b - y) < Math.abs(a - y) ? b : a);
-  // a glyph edge halfway between two lines (like t's top) may touch either one
-  const reach = (y, ys) => { const [a, b] = [...ys].sort((p, q) => Math.abs(p - y) - Math.abs(q - y)); return Math.abs(a - y) > .3 * Math.abs(b - a) ? [a, b] : [a]; };
-  pctx.font = FONT(L.size); pctx.textBaseline = 'alphabetic';
-  // The range a letter's top/bottom may land in: anywhere between where the font draws it (dots left out) and the
-  // school line it belongs to (Latin letters halfway between two lines, like t, may reach either one).
-  // Arabic bodies may fill the band up to the middle line, since Arabic proportions differ from the Latin lines.
-  const range = (y, lines) => { const ok = [y, ...(L.rtl ? [nearest(y, lines)] : reach(y, lines))]; return [Math.min(...ok), Math.max(...ok)]; };
-  const limits = (glyphTop, glyphBottom) => ({
-    t: nearest(glyphTop, tops), b: nearest(glyphBottom, bottoms),
-    top: range(glyphTop, L.rtl ? [L.top, L.mid] : tops), bottom: range(glyphBottom, L.rtl ? [L.base, L.bottom] : bottoms),
-  });
-  const expected = text => {
-    if (L.rtl) { const body = arabicBody(text, L.size, L.base); return limits(body.t, body.b); }
-    const m = pctx.measureText([...text].map(ch => DOTLESS[ch] || ch).join(''));
-    return limits(L.base - m.actualBoundingBoxAscent, L.base + m.actualBoundingBoxDescent);
-  };
-  // how far a child's letter may miss: well under the gap between lines, so "u" for "U" or a missing (even short ر) tail still fail
-  const slack = .2 * (L.base - L.top);
-  const within = (y, [lo, hi]) => y >= lo - slack && y <= hi + slack;
-  const isOff = (box, e) => !within(box.t, e.top) || !within(box.b, e.bottom);
+  const slack = .2 * (L.base - L.top); // how far a child's letter may miss its line
   const span = ([xs, ys]) => ({ size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), t: Math.min(...ys), b: Math.max(...ys) });
   const main = strokes.map(span).reduce((a, s) => s.size > a.size ? s : a);
   const body = strokes.filter(s => !isMark(span(s), main, L.base));
@@ -634,14 +594,38 @@ function offLineBoxes() {
   const boxes = groups.length === units.length
     ? groups.map((g, i) => ({ ...g, unit: units[i] }))
     : [{ ...groups.reduce((a, g) => ({ l: Math.min(a.l, g.l), r: Math.max(a.r, g.r), t: Math.min(a.t, g.t), b: Math.max(a.b, g.b), pts: a.pts.concat(g.pts) })), unit: word }];
+
+  if (L.rtl) {
+    // A piece ending in a hanging letter must go below the line, any other piece must sit on it, and a piece's first
+    // letter (its rightmost slice) sits on it too, so a hanging tail can't hide a sunken letter. A lone ر/و… keeps its head above.
+    const sits = y => Math.abs(y - L.base) <= slack, hangs = y => y >= L.base + .1 * (L.base - L.top);
+    const onLine = { t: null, b: L.base }, belowLine = { t: null, b: L.base + .3 * (L.base - L.top) };
+    return boxes.flatMap(box => {
+      const pieces = arabicPieces(box.unit), shouldHang = pieces.some(p => AR_HANGS.includes(p.at(-1)));
+      if (shouldHang ? !hangs(box.b) : !sits(box.b)) return [{ ...box, want: shouldHang ? belowLine : onLine }];
+      if (pieces[0].length === 1 && AR_HANGS.includes(pieces[0])) return box.t < L.base ? [] : [{ ...box, want: belowLine }];
+      const cut = box.r - (box.r - box.l) / [...box.unit].length, ys = box.pts.filter(([x]) => x >= cut).map(([, y]) => y);
+      return sits(Math.max(...ys)) ? [] : [{ ...box, l: cut, t: Math.min(...ys), b: Math.max(...ys), want: onLine }];
+    });
+  }
+
+  // Latin: a letter's top/bottom may land anywhere between where the font draws it (dots left out) and the school
+  // line it belongs to; a glyph edge halfway between two lines (like t's top) may reach either one.
+  const tops = [L.top, L.mid, L.base], bottoms = [L.mid, L.base, L.bottom];
+  const nearest = (y, ys) => ys.reduce((a, b) => Math.abs(b - y) < Math.abs(a - y) ? b : a);
+  const reach = (y, ys) => { const [a, b] = [...ys].sort((p, q) => Math.abs(p - y) - Math.abs(q - y)); return Math.abs(a - y) > .3 * Math.abs(b - a) ? [a, b] : [a]; };
+  const range = (y, lines) => { const ok = [y, ...reach(y, lines)]; return [Math.min(...ok), Math.max(...ok)]; };
+  pctx.font = FONT(L.size); pctx.textBaseline = 'alphabetic';
+  const expected = text => {
+    const m = pctx.measureText([...text].map(ch => DOTLESS[ch] || ch).join(''));
+    const glyphTop = L.base - m.actualBoundingBoxAscent, glyphBottom = L.base + m.actualBoundingBoxDescent;
+    return { t: nearest(glyphTop, tops), b: nearest(glyphBottom, bottoms), top: range(glyphTop, tops), bottom: range(glyphBottom, bottoms) };
+  };
+  const within = (y, [lo, hi]) => y >= lo - slack && y <= hi + slack;
+  const isOff = (box, e) => !within(box.t, e.top) || !within(box.b, e.bottom);
   return boxes.flatMap(box => {
     const want = expected(box.unit), small = box.unit.toLowerCase();
-    if (isOff(box, want)) return [{ ...box, want, capital: box.unit !== small && !isOff(box, expected(small)) }]; // capital: sized like "u", not "U"
-    if (!L.rtl) return [];
-    // Arabic: a hanging ر/و tail can hide a sunken letter, so the first letter (the rightmost slice) is checked too.
-    const firstBottom = arabicBody(box.unit, L.size, L.base).firstBottom, cut = box.r - (box.r - box.l) / [...box.unit].length;
-    const ys = box.pts.filter(([x]) => x >= cut).map(([, y]) => y), lowest = Math.max(...ys);
-    return within(lowest, range(firstBottom, [L.base, L.bottom])) ? [] : [{ ...box, l: cut, t: Math.min(...ys), b: lowest, want: { t: want.t, b: nearest(firstBottom, bottoms) } }];
+    return isOff(box, want) ? [{ ...box, want, capital: box.unit !== small && !isOff(box, expected(small)) }] : []; // capital: sized like "u", not "U"
   });
 }
 
