@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#7b5cff">
+<meta name="referrer" content="no-referrer">
+<title>Word Fun</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@700&family=Noto+Naskh+Arabic:wght@700&display=swap">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  html { background: #7b5cff; }
+  body {
+    display: flex; flex-direction: column; overflow: hidden;
+    font-family: Andika, "Noto Naskh Arabic", system-ui, sans-serif; font-weight: 700; color: #2b2060;
+    user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none; touch-action: manipulation;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1;
+    background: linear-gradient(135deg, #7b5cff, #ff6ec7, #ffb547, #4cc9f0); background-size: 400% 400%;
+    animation: bg 14s ease infinite;
+  }
+  body.party::before { animation: bg 1.5s ease infinite, hue 1s linear infinite; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 16px; }
+  #langs { display: flex; gap: 8px; flex-wrap: wrap; }
+  #langs button { font-size: clamp(16px, 2.8vmin, 28px); padding: .4em .9em; border-radius: 999px; background: #fff5; color: #fff; transition: transform .2s; }
+  #langs button.on { background: #fff; color: #6a3cff; transform: scale(1.08); box-shadow: 0 4px 0 #0002; }
+  #stars { font-size: clamp(22px, 4.5vmin, 44px); color: #fff; background: #0002; border-radius: 999px; padding: .1em .6em; white-space: nowrap; }
+
+  main { flex: 1; min-height: 0; }
+  #home { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5vmin; }
+  .magicWrap { position: relative; animation: pulse 1.4s ease-in-out infinite; }
+  .magicWrap::before {
+    content: ""; position: absolute; inset: -4vmin; border-radius: 50%;
+    background: conic-gradient(#ff4d6d, #ffd60a, #80ed99, #4cc9f0, #c77dff, #ff4d6d);
+    filter: blur(3vmin); animation: spin 4s linear infinite;
+  }
+  .magicWrap.rolling { animation: wobble .22s linear infinite; }
+  .magicWrap.rolling::before { inset: -8vmin; animation-duration: .5s; }
+  .magicWrap.boom { animation: boom .65s ease-in forwards; }
+  #magic {
+    position: relative; display: grid; place-items: center; padding: 0;
+    width: min(60vmin, 520px); aspect-ratio: 1; border-radius: 50%;
+    border: min(1.6vmin, 14px) solid #fff;
+    background: radial-gradient(circle at 35% 30%, #fff7b0, #ffd23f 35%, #ff8c1a 75%);
+    box-shadow: 0 1.6vmin 0 #c9560a, 0 3vmin 5vmin #0005;
+    font-size: min(30vmin, 260px); line-height: 1;
+  }
+  #magic:active { transform: translateY(1vmin); box-shadow: 0 .6vmin 0 #c9560a, 0 2vmin 4vmin #0005; }
+  #hint { font-size: min(11vmin, 90px); animation: hint 1s ease-in-out infinite; }
+
+  #learn { display: grid; grid-template-columns: 1fr 1.25fr; grid-template-rows: minmax(0, 1fr) auto; gap: 16px; padding: 0 16px 16px; }
+  @media (orientation: portrait) {
+    #learn { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr) auto; }
+    #pic { font-size: min(18vmin, 160px); }
+  }
+  .panel { background: #fff; border-radius: 32px; box-shadow: 0 8px 0 #0002; }
+  #card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vmin; padding: 3vmin; }
+  #pic { font-size: min(26vmin, 220px); line-height: 1.1; animation: bob 2s ease-in-out infinite; }
+  #word { position: relative; font-size: min(13vmin, 110px); line-height: 1.3; background: none; color: #6a3cff; padding: 0; }
+  #word small { position: absolute; inset-inline-start: 100%; top: 50%; transform: translateY(-50%); margin-inline-start: .25em; font-size: .45em; }
+  #letters { display: flex; gap: 2vmin; }
+  #letters button { width: 1.6em; height: 1.6em; font-size: min(9vmin, 72px); line-height: 1; border-radius: .35em; color: #fff; box-shadow: 0 .12em 0 #0003; }
+  #letters button:nth-child(4n+1) { background: #ff4d6d; }
+  #letters button:nth-child(4n+2) { background: #ffb703; }
+  #letters button:nth-child(4n+3) { background: #4cc9f0; }
+  #letters button:nth-child(4n+4) { background: #80c96b; }
+  #padPanel { display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+  #padArea { position: relative; flex: 1; min-height: 200px; }
+  #pad { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #tools { display: flex; justify-content: center; gap: 16px; padding: 12px; background: #f1edff; }
+  #tools button { font-size: min(7vmin, 48px); min-width: 1.8em; height: 1.8em; padding: 0 .4em; border-radius: 999px; background: #fff; box-shadow: 0 .1em 0 #0002; white-space: nowrap; flex-shrink: 0; }
+  #tools #check { padding: 0 .7em; background: #4cc9f0; }
+  #tools #help { background: #ffd60a; }
+  #done { grid-column: 1 / -1; font-size: min(10vmin, 72px); padding: .05em; border-radius: 999px; background: #2ecc71; color: #fff; box-shadow: 0 .12em 0 #1e9e55; }
+  #done:active, #tools button:active, #letters button:active { transform: translateY(4px); box-shadow: none; }
+
+  #fx { position: fixed; inset: 0; pointer-events: none; }
+  #stamp { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: min(40vmin, 320px); opacity: 0; pointer-events: none; }
+
+  @keyframes bg { 50% { background-position: 100% 100%; } }
+  @keyframes hue { to { filter: hue-rotate(360deg); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse { 50% { transform: scale(1.06); } }
+  @keyframes wobble { 0%, 100% { transform: rotate(-7deg) scale(1.05); } 50% { transform: rotate(7deg) scale(1.12); } }
+  @keyframes boom { 35% { transform: scale(1.35); opacity: 1; } 100% { transform: scale(2.4); opacity: 0; } }
+  @keyframes hint { 50% { transform: translateY(-2vmin); } }
+  @keyframes bob { 50% { transform: translateY(-1.5vmin) rotate(4deg); } }
+</style>
+</head>
+<body>
+<header>
+  <div id="langs">
+    <button data-lang="en">🇬🇧 English</button>
+    <button data-lang="de">🇩🇪 Deutsch</button>
+    <button data-lang="ar">العربية</button>
+  </div>
+  <div id="stars">🍌 <span id="starCount">0</span></div>
+</header>
+
+<main id="home">
+  <div class="magicWrap" id="magicWrap"><button id="magic" aria-label="New word"><span id="reel">🐵</span></button></div>
+  <div id="hint">👆</div>
+</main>
+
+<main id="learn" hidden>
+  <section id="card" class="panel">
+    <div id="pic"></div>
+    <button id="word" dir="auto"><span id="wordText"></span><small>🔊</small></button>
+    <div id="letters"></div>
+  </section>
+  <section id="padPanel" class="panel">
+    <div id="padArea"><canvas id="pad"></canvas></div>
+    <div id="tools">
+      <button id="help" aria-label="Show me how">💡</button>
+      <button id="undo" aria-label="Undo">↩️</button>
+      <button id="clear" aria-label="Clear">🗑️</button>
+      <button id="check" aria-label="Check my writing"></button>
+    </div>
+  </section>
+  <button id="done" aria-label="I learned it">✔</button>
+</main>
+
+<canvas id="fx"></canvas>
+<div id="stamp"></div>
+
+<script>
+const WORDS = {
+  en: [['cat','🐱'],['dog','🐶'],['pig','🐷'],['cow','🐮'],['fox','🦊'],['owl','🦉'],['bee','🐝'],['ant','🐜'],['bat','🦇'],['hen','🐔'],
+       ['sun','☀️'],['bus','🚌'],['car','🚗'],['van','🚐'],['egg','🥚'],['cup','🥤'],['hat','🎩'],['cap','🧢'],['bed','🛏️'],['key','🔑'],
+       ['pen','🖊️'],['box','📦'],['map','🗺️'],['ear','👂'],['eye','👁️'],['leg','🦵'],['pie','🥧'],['web','🕸️'],['net','🥅'],['ice','🧊'],['ape','🦍']],
+  de: [['Hut','🎩'],['Bus','🚌'],['Zug','🚆'],['Eis','🍦'],['Ohr','👂'],['Arm','💪'],['Bär','🐻'],['Hai','🦈'],['Kuh','🐮'],['Reh','🦌'],
+       ['Uhu','🦉'],['Tor','🥅'],['Rad','🚲'],['Tee','🍵'],['Fuß','🦶'],['Ski','🎿'],['Axt','🪓'],['Ufo','🛸'],['Bad','🛁'],['Oma','👵'],
+       ['Opa','👴'],['Tür','🚪'],['Uhr','⏰'],['Lok','🚂']],
+  ar: [['قَلَم','✏️'],['بَاب','🚪'],['بَيْت','🏠'],['شَمْس','☀️'],['قَمَر','🌙'],['نَمِر','🐯'],['أَسَد','🦁'],['فِيل','🐘'],['جَمَل','🐫'],['كَلْب','🐶'],
+       ['قِطَّة','🐱'],['سَمَك','🐟'],['بَحْر','🌊'],['نَحْل','🐝'],['وَرْد','🌹'],['عَيْن','👁️'],['أُذُن','👂'],['مَوْز','🍌'],['خُبْز','🍞'],['دِيك','🐓'],
+       ['بَطَّة','🦆'],['كُرَة','⚽'],['ثَلْج','❄️'],['فَأْر','🐭'],['عِنَب','🍇'],['جَبَل','⛰️'],['مَطَر','🌧️'],['نَخْل','🌴'],['لَبَن','🥛'],['قِرْد','🐒']],
+};
+const LANG = {
+  en: { tts: 'en-US', check: 'Check', praise: ['Great!', 'Awesome!', 'Super!', 'Well done!', 'You did it!'], retry: 'Try again!', lines: 'Write on the lines!', capital: 'Start with a capital letter!' },
+  de: { tts: 'de-DE', check: 'Prüfen', praise: ['Super!', 'Toll!', 'Prima!', 'Klasse!', 'Sehr gut!'], retry: 'Versuch es nochmal!', lines: 'Schreib auf den Linien!', capital: 'Schreib den ersten Buchstaben groß!' },
+  ar: { tts: 'ar-SA', check: 'صَحِّحْ', praise: ['أَحْسَنْت!', 'مُمْتاز!', 'رائِع!', 'بْرافو!'], retry: 'حاوِلْ مَرَّةً أُخْرى!', lines: 'اُكْتُبْ عَلى السَّطْر!' },
+};
+const AR_NAMES = {
+  'ا':'أَلِف','أ':'أَلِف','إ':'أَلِف','آ':'أَلِف','ء':'هَمْزَة','ب':'باء','ت':'تاء','ث':'ثاء','ج':'جيم','ح':'حاء','خ':'خاء','د':'دال','ذ':'ذال',
+  'ر':'راء','ز':'زاي','س':'سين','ش':'شين','ص':'صاد','ض':'ضاد','ط':'طاء','ظ':'ظاء','ع':'عَين','غ':'غَين','ف':'فاء','ق':'قاف','ك':'كاف',
+  'ل':'لام','م':'ميم','ن':'نون','ه':'هاء','و':'واو','ي':'ياء','ى':'أَلِف مَقْصورَة','ة':'تاء مَرْبوطَة',
+};
+
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const pick = a => a[Math.random() * a.length | 0];
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const bare = w => w.replace(/[ً-ْ]/g, '');
+const norm = s => bare(s).replace(/ß/g, 'ss').replace(/[\sـ]/g, '').toLowerCase();
+// Letters that differ only by their dots (Arabic i'jam, German umlauts).
+const DOT_TWINS = ['بتثنيى', 'جحخ', 'دذ', 'رز', 'سش', 'صض', 'طظ', 'عغ', 'فق', 'هة', 'aä', 'oö', 'uü'];
+const undotted = s => [...norm(s)].map(ch => DOT_TWINS.find(g => g.includes(ch))?.[0] ?? ch).join('');
+// The top 3 guesses give messy handwriting some slack, but if a better guess is the same word with
+// different dots (غين above عين, Bar above Bär), the dots were written wrong.
+function isMatch(target, candidates) {
+  const want = norm(target);
+  for (const c of candidates.slice(0, 3)) {
+    if (norm(c) === want) return true;
+    if (undotted(c) === undotted(target)) return false;
+  }
+  return false;
+}
+
+console.assert(Object.values(WORDS).flat().every(([w]) => [...bare(w)].length === 3), 'every word has 3 letters');
+console.assert(isMatch('قِطَّة', ['قطة']), 'arabic ignores tashkeel');
+console.assert(isMatch('Hut', ['nut', 'hat', 'hut ']), 'case and spaces ignored');
+console.assert(isMatch('Fuß', ['Fuss']), 'ss counts as ß');
+console.assert(!isMatch('cat', ['cot', 'cut', 'cab', 'cat']), 'only top 3 count');
+console.assert(!isMatch('عَيْن', ['غين', 'عين']), 'missing/extra dot fails');
+console.assert(!isMatch('قِطَّة', ['قطه', 'قطة']), 'ة needs its dots');
+console.assert(!isMatch('Bär', ['Bar', 'Bär']), 'umlaut dots count');
+console.assert(isMatch('عَيْن', ['عين', 'غين']), 'correct dots pass');
+
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+let lang = WORDS[store.get('lang')] ? store.get('lang') : 'en';
+let stars = store.get('stars', 0);
+let current = null, rolling = false;
+const decks = {};
+const nextWord = () => (decks[lang]?.length ? decks[lang] : (decks[lang] = shuffle([...WORDS[lang]]))).pop();
+
+// ---------- sound ----------
+let ac;
+function tone(freq, dur, type = 'triangle', delay = 0, vol = .2) {
+  ac ||= new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume();
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  tick: () => tone(500 + Math.random() * 700, .06, 'square', 0, .06),
+  pop: () => { tone(660, .08, 'sine'); tone(990, .1, 'sine', .05); },
+  fanfare: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .3, 'triangle', i * .11)),
+  win: () => [784, 988, 1175, 1568].forEach((f, i) => tone(f, .25, 'square', i * .08, .07)),
+  oops: () => { tone(330, .2, 'sawtooth', 0, .08); tone(220, .35, 'sawtooth', .18, .08); },
+};
+// Google's online voice speaks all 3 languages even when the tablet has no Arabic/German voice installed;
+// the tablet's own text-to-speech is the offline fallback.
+const ttsCache = {};
+let playing = null;
+function ttsAudio(text) {
+  const key = lang + text;
+  if (!ttsCache[key]) {
+    const audio = new Audio(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encodeURIComponent(text)}`);
+    audio.defaultPlaybackRate = audio.playbackRate = .85;
+    audio.onerror = () => { if (ttsCache[key] === audio) delete ttsCache[key]; };
+    ttsCache[key] = audio;
+  }
+  return ttsCache[key];
+}
+// Chrome on Android allows only ~40 media players per page; past that, clips silently fail.
+function releaseVoices() {
+  for (const [key, audio] of Object.entries(ttsCache)) {
+    audio.pause(); audio.removeAttribute('src'); audio.load();
+    delete ttsCache[key];
+  }
+}
+function say(text) {
+  playing?.pause(); speechSynthesis.cancel();
+  const audio = playing = ttsAudio(text);
+  audio.currentTime = 0;
+  audio.play().catch(err => {
+    if (err.name !== 'AbortError' && playing === audio) speakOnDevice(text); // AbortError = cut off by the next say()
+  });
+}
+function speakOnDevice(text) {
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = LANG[lang].tts; u.rate = .8;
+  u.voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').toLowerCase().startsWith(lang)) || null;
+  window.lastUtterance = u; // Chrome can silently drop an utterance that gets garbage-collected mid-speech
+  speechSynthesis.speak(u);
+}
+const letterName = ch => lang === 'ar' ? AR_NAMES[ch] || ch : ch === 'ß' ? 'Eszett' : ch.toUpperCase();
+
+// ---------- visuals ----------
+const fx = $('#fx'), fctx = fx.getContext('2d');
+const COLORS = ['#ff4d6d', '#ffd60a', '#4cc9f0', '#80ed99', '#c77dff', '#ff9e00'];
+let parts = [];
+const sizeFx = () => { fx.width = innerWidth; fx.height = innerHeight; };
+addEventListener('resize', sizeFx); sizeFx();
+function confetti(n) {
+  const idle = !parts.length, x = innerWidth / 2, y = innerHeight / 2;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 4 + Math.random() * 16;
+    parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 7, rot: Math.random() * 6, vr: (Math.random() - .5) * .3,
+      size: 8 + Math.random() * 10, color: COLORS[i % COLORS.length], emoji: Math.random() < .12 ? pick(['⭐', '🍌', '🐒', '✨', '🎉']) : '' });
+  }
+  if (idle) { lastFrame = performance.now(); requestAnimationFrame(drawConfetti); }
+}
+let lastFrame = 0;
+function drawConfetti(now) {
+  const k = Math.min(3, Math.max(0, (now - lastFrame) / 16.7)); // physics in 60fps steps, so slower tablets don't play it in slow motion
+  lastFrame = now;
+  fctx.clearRect(0, 0, fx.width, fx.height);
+  parts = parts.filter(p => p.y < innerHeight + 60);
+  for (const p of parts) {
+    p.vx *= .99 ** k; p.vy = p.vy * .99 ** k + .32 * k; p.x += p.vx * k; p.y += p.vy * k; p.rot += p.vr * k;
+    fctx.save(); fctx.translate(p.x, p.y); fctx.rotate(p.rot);
+    if (p.emoji) { fctx.font = `${p.size * 2.5}px sans-serif`; fctx.fillText(p.emoji, 0, 0); }
+    else { fctx.fillStyle = p.color; fctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); }
+    fctx.restore();
+  }
+  if (parts.length) requestAnimationFrame(drawConfetti);
+}
+const bounce = el => el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35) rotate(-8deg)' }, { transform: 'scale(1)' }], { duration: 350, easing: 'ease-out' });
+const shake = el => el.animate([0, -18, 18, -12, 12, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 450 });
+function stamp(emoji, ms = 1300) {
+  const el = $('#stamp'); el.textContent = emoji;
+  el.animate([
+    { transform: 'translate(-50%,-50%) scale(0) rotate(-30deg)', opacity: 0 },
+    { transform: 'translate(-50%,-50%) scale(1.2) rotate(8deg)', opacity: 1, offset: .25 },
+    { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: .8 },
+    { transform: 'translate(-50%,-50%) scale(1.4)', opacity: 0 },
+  ], { duration: ms, easing: 'ease-out' });
+}
+function addStars(n) {
+  const before = stars;
+  stars += n; store.set('stars', stars);
+  $('#starCount').textContent = stars; bounce($('#stars'));
+  if (Math.floor(stars / 10) > Math.floor(before / 10)) {
+    setTimeout(() => { stamp('🏆', 2500); confetti(400); sfx.fanfare(); setTimeout(sfx.fanfare, 700); }, 900);
+  }
+}
+
+// ---------- screens ----------
+function setLang(l) {
+  if (rolling) return;
+  lang = l; store.set('lang', l);
+  document.querySelectorAll('#langs button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));
+  $('#check').textContent = checkLabel();
+  goHome();
+}
+function goHome() {
+  $('#learn').hidden = true; $('#home').hidden = false;
+  $('#magicWrap').className = 'magicWrap'; $('#reel').textContent = '🐵'; $('#magic').disabled = false;
+}
+async function roll() {
+  rolling = true; $('#magic').disabled = true;
+  document.body.classList.add('party'); $('#magicWrap').classList.add('rolling');
+  const word = nextWord();
+  for (let d = 50; d < 380; d *= 1.15) { $('#reel').textContent = pick(WORDS[lang])[1]; sfx.tick(); await sleep(d); }
+  $('#reel').textContent = word[1];
+  $('#magicWrap').classList.replace('rolling', 'boom');
+  sfx.fanfare(); confetti(180);
+  await sleep(650);
+  document.body.classList.remove('party');
+  rolling = false;
+  showWord(word);
+}
+function showWord(w) {
+  current = w;
+  const [word, pic] = w;
+  $('#pic').textContent = pic;
+  $('#wordText').textContent = word;
+  $('#letters').dir = lang === 'ar' ? 'rtl' : 'ltr';
+  $('#letters').replaceChildren(...[...bare(word)].map(ch => {
+    const b = document.createElement('button');
+    b.textContent = ch;
+    b.onclick = () => { sfx.pop(); bounce(b); say(letterName(ch)); };
+    return b;
+  }));
+  strokes = []; penSeen = false; ghost = 0; writingRewarded = false; lineHint = null; failedChecks = 0; redraw();
+  $('#done').style.visibility = 'hidden'; // hidden, not removed, so the pad (and its lines) never move
+  releaseVoices();
+  [word, ...[...bare(word)].map(letterName)].forEach(ttsAudio); // preload, so taps speak instantly
+  $('#home').hidden = true; $('#learn').hidden = false;
+  $('#card').animate([
+    { transform: 'scale(.1) rotate(-540deg)', opacity: 0 },
+    { transform: 'scale(1.1) rotate(8deg)', opacity: 1, offset: .7 },
+    { transform: 'none', opacity: 1 },
+  ], { duration: 900, easing: 'ease-out' });
+  setTimeout(() => say(word), 600);
+}
+async function done() {
+  $('#done').disabled = true;
+  sfx.win(); confetti(220); stamp('🍌'); say(pick(LANG[lang].praise)); addStars(1);
+  await sleep(1600);
+  $('#done').disabled = false;
+  goHome();
+}
+
+// ---------- writing pad ----------
+const pad = $('#pad'), pctx = pad.getContext('2d');
+let strokes = [], activePointer = null, activeType = '', penSeen = false, t0 = 0;
+let ghost = 0, helping = false; // ghost: how much of the trace-over word is revealed, 0..1
+let writingRewarded = false; // bananas for writing only once per word
+let lineHint = null; // letters marked as off the lines after a check
+let failedChecks = 0;
+
+async function showHow() {
+  if (helping) return;
+  helping = true;
+  const word = current, tiles = [...$('#letters').children], step = 900, start = performance.now();
+  say(word[0]);
+  tiles.forEach((b, i) => setTimeout(() => { if (current === word) bounce(b); }, i * step));
+  await new Promise(finish => {
+    const frame = now => {
+      if (current !== word) return finish();
+      ghost = Math.min(1, Math.max(.001, (now - start) / (step * tiles.length)));
+      redraw();
+      ghost < 1 ? requestAnimationFrame(frame) : finish();
+    };
+    requestAnimationFrame(frame);
+  });
+  if (current === word) say(word[0]);
+  helping = false;
+}
+function sizePad() {
+  const dpr = devicePixelRatio || 1;
+  pad.width = pad.clientWidth * dpr; pad.height = pad.clientHeight * dpr;
+  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  strokes = []; lineHint = null; // the lines move with the pad size (rotation, leaving full screen): old writing would sit off them
+  redraw();
+}
+new ResizeObserver(sizePad).observe(pad);
+document.fonts.addEventListener('loadingdone', () => redraw()); // lines are measured from the web font
+const FONT = px => `700 ${px}px Andika, "Noto Naskh Arabic", sans-serif`;
+// School lines are measured from the font, so the trace-over word sits exactly on them:
+// tall letters touch the top line, small letters fill the shaded band, tails hang to the bottom line.
+function lineLayout(w, h) {
+  const rtl = lang === 'ar', word = current ? bare(current[0]) : 'x';
+  pctx.font = FONT(100); pctx.textBaseline = 'alphabetic';
+  const m = t => pctx.measureText(t);
+  const asc = m(rtl ? 'لا' : 'Hdl').actualBoundingBoxAscent / 100;
+  const xh = m(rtl ? 'ه' : 'xvz').actualBoundingBoxAscent / 100;
+  const desc = m(rtl ? 'قي' : 'gjpy').actualBoundingBoxDescent / 100;
+  const margin = Math.max(28, w * .06), gap = 36, room = h * .18, bottomEdge = h * .95;
+  const size = Math.max(1, Math.min((bottomEdge - room) / (asc + desc), (w - 2 * margin - gap) / (m(word).width / 100)));
+  const base = room + (bottomEdge - room - (asc + desc) * size) / 2 + asc * size;
+  const startX = rtl ? w - margin : margin;
+  return { rtl, dir: rtl ? -1 : 1, startX, textX: startX + (rtl ? -gap : gap), size,
+           top: base - asc * size, mid: base - xh * size, base, bottom: base + desc * size };
+}
+function redraw() {
+  const w = pad.clientWidth, h = pad.clientHeight, L = lineLayout(w, h);
+  pctx.clearRect(0, 0, w, h);
+  pctx.fillStyle = '#fff4c2'; pctx.fillRect(0, L.mid, w, L.base - L.mid);
+  for (const [y, color, width, dash] of [[L.top, '#a9bcff', 2, []], [L.mid, '#ff9f9f', 2, [12, 10]], [L.base, '#4f6bff', 3, []], [L.bottom, '#a9bcff', 2, []]]) {
+    pctx.strokeStyle = color; pctx.lineWidth = width; pctx.setLineDash(dash);
+    pctx.beginPath(); pctx.moveTo(0, y); pctx.lineTo(w, y); pctx.stroke();
+  }
+  pctx.setLineDash([]);
+
+  // writing direction: green start dot + arrow pointing the way to write
+  const arrowY = L.top / 2, arrowEnd = w - L.startX - L.dir * 30;
+  pctx.fillStyle = pctx.strokeStyle = '#2ecc71aa'; pctx.lineWidth = 6; pctx.lineCap = 'round';
+  pctx.beginPath(); pctx.moveTo(L.startX, arrowY); pctx.lineTo(arrowEnd, arrowY); pctx.stroke();
+  pctx.beginPath(); pctx.moveTo(arrowEnd + L.dir * 28, arrowY); pctx.lineTo(arrowEnd, arrowY - 16); pctx.lineTo(arrowEnd, arrowY + 16); pctx.fill();
+  pctx.beginPath(); pctx.arc(L.startX, (L.mid + L.base) / 2, 12, 0, 7); pctx.fill();
+
+  if (ghost && current) {
+    const word = bare(current[0]);
+    pctx.save();
+    pctx.font = FONT(L.size); pctx.direction = L.rtl ? 'rtl' : 'ltr'; pctx.textAlign = 'start'; pctx.textBaseline = 'alphabetic';
+    const shown = pctx.measureText(word).width * ghost;
+    if (ghost < 1) { pctx.beginPath(); pctx.rect(L.rtl ? L.textX - shown : L.textX, 0, shown, h); pctx.clip(); }
+    pctx.fillStyle = '#e6e0ff'; pctx.fillText(word, L.textX, L.base);
+    pctx.setLineDash([2, 8]); pctx.lineWidth = 3; pctx.strokeStyle = '#9b87ff'; pctx.strokeText(word, L.textX, L.base);
+    pctx.restore();
+    if (ghost < 1) {
+      pctx.font = `${L.size * .4}px sans-serif`; pctx.textAlign = 'left'; pctx.textBaseline = 'bottom';
+      pctx.fillText('✏️', L.textX + L.dir * shown, L.base);
+    }
+  }
+  pctx.strokeStyle = '#3b2bd1'; pctx.lineWidth = Math.max(6, h / 50); pctx.lineCap = pctx.lineJoin = 'round';
+  for (const [xs, ys] of strokes) {
+    pctx.beginPath(); pctx.moveTo(xs[0], ys[0]);
+    for (let i = 1; i < xs.length; i++) pctx.lineTo(xs[i], ys[i]);
+    if (xs.length === 1) pctx.lineTo(xs[0] + .1, ys[0]);
+    pctx.stroke();
+  }
+  for (const box of lineHint || []) {
+    pctx.strokeStyle = '#ff3b5c'; pctx.lineWidth = 4; pctx.setLineDash([10, 8]);
+    pctx.strokeRect(box.l - 14, box.t - 14, box.r - box.l + 28, box.b - box.t + 28);
+    pctx.setLineDash([]); pctx.strokeStyle = '#2ecc71'; pctx.lineWidth = 8; // green bars: where this letter should start and end
+    for (const y of [box.want.t, box.want.b]) { pctx.beginPath(); pctx.moveTo(box.l - 24, y); pctx.lineTo(box.r + 24, y); pctx.stroke(); }
+  }
+}
+function addPoint(e) {
+  const r = pad.getBoundingClientRect(), s = strokes.at(-1);
+  s[0].push(Math.round(e.clientX - r.left)); s[1].push(Math.round(e.clientY - r.top)); s[2].push(Math.round(e.timeStamp - t0));
+}
+pad.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'pen') {
+    penSeen = true;
+    if (activeType === 'touch') { strokes.pop(); activePointer = null; } // the hand landed before the pen: drop the palm mark
+  }
+  // palm rejection: once the stylus is used for this word, finger/palm touches are ignored
+  if (activePointer !== null || (penSeen && e.pointerType === 'touch')) return;
+  activePointer = e.pointerId; activeType = e.pointerType;
+  pad.setPointerCapture(e.pointerId);
+  if (!strokes.length) t0 = e.timeStamp;
+  lineHint = null;
+  strokes.push([[], [], []]); addPoint(e); redraw();
+});
+pad.addEventListener('pointermove', e => {
+  if (e.pointerId !== activePointer) return;
+  const evs = e.getCoalescedEvents?.() ?? [];
+  for (const ce of evs.length ? evs : [e]) addPoint(ce);
+  redraw();
+});
+const endStroke = e => { if (e.pointerId === activePointer) { activePointer = null; activeType = ''; } };
+pad.addEventListener('pointerup', endStroke);
+pad.addEventListener('pointercancel', endStroke);
+
+// Google's handwriting service (the one behind Gboard / Google Translate); needs internet.
+async function recognize() {
+  const res = await fetch('https://inputtools.google.com/request?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ options: 'enable_pre_space', requests: [{
+      writing_guide: { writing_area_width: pad.clientWidth, writing_area_height: pad.clientHeight },
+      ink: strokes, language: lang,
+    }] }),
+  });
+  const data = await res.json();
+  if (data[0] !== 'SUCCESS') throw new Error(JSON.stringify(data));
+  return data[1][0][1];
+}
+// Strokes that overlap left-to-right belong to one letter (so ä's dots and t's cross stay with their letter).
+function inkGroups(inkStrokes) {
+  const boxes = inkStrokes.map(([xs, ys]) => ({ l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) }));
+  const groups = [];
+  for (const box of boxes.sort((a, b) => a.l - b.l)) {
+    const g = groups.at(-1);
+    if (g && box.l <= g.r + 4) Object.assign(g, { r: Math.max(g.r, box.r), t: Math.min(g.t, box.t), b: Math.max(g.b, box.b) });
+    else groups.push(box);
+  }
+  return groups;
+}
+console.assert(inkGroups([[[0, 10], [0, 9], []], [[4, 6], [-5, -4], []], [[20, 30], [0, 9], []]]).length === 2, 'dot joins its letter');
+
+// Letters (or the whole word) whose top/bottom miss the school lines, each with where it should reach.
+// Arabic letters join up, and kids sometimes join Latin ones too: then only the whole word is checked.
+function offLineBoxes() {
+  const L = lineLayout(pad.clientWidth, pad.clientHeight);
+  const nearest = (y, ys) => ys.reduce((a, b) => Math.abs(b - y) < Math.abs(a - y) ? b : a);
+  const tops = [L.top, L.mid, L.base], bottoms = [L.mid, L.base, L.bottom];
+  pctx.font = FONT(L.size);
+  // where a letter should start and end, snapped to the school line it touches
+  const expected = text => { const m = pctx.measureText(text); return { t: nearest(L.base - m.actualBoundingBoxAscent, tops), b: nearest(L.base + m.actualBoundingBoxDescent, bottoms) }; };
+  // off = the ink's top/bottom is closest to a different line (an extra line above/below catches "far too big")
+  const isOff = (box, e) => nearest(box.t, [2 * L.top - L.mid, ...tops]) !== e.t || nearest(box.b, [...bottoms, 2 * L.bottom - L.base]) !== e.b;
+  const word = bare(current[0]), letters = [...word], groups = inkGroups(strokes);
+  const boxes = !L.rtl && groups.length === letters.length
+    ? groups.map((g, i) => {
+        const ch = letters[i], small = ch.toLowerCase();
+        return { ...g, want: expected(ch), capital: ch !== small && !isOff(g, expected(small)) }; // wrote it small, sized like "u" not "U"
+      })
+    : [{ ...groups.reduce((a, g) => ({ l: Math.min(a.l, g.l), r: Math.max(a.r, g.r), t: Math.min(a.t, g.t), b: Math.max(a.b, g.b) })), want: expected(word) }];
+  return boxes.filter(box => isOff(box, box.want));
+}
+
+// German nouns start with a capital. Letters like O/o or U/u differ only in size (the line check catches those);
+// for the rest (H/h, B/b…) the reader's own guess shows which case was written.
+const SAME_SHAPE_CASES = 'ckopsuvwxzöü';
+function missedCapital(target, guesses) {
+  const first = bare(target)[0], small = first.toLowerCase();
+  if (first === small || SAME_SHAPE_CASES.includes(small)) return false;
+  return guesses.slice(0, 3).find(c => norm(c) === norm(target))?.trim()[0] === small;
+}
+console.assert(missedCapital('Hut', ['hut']) && !missedCapital('Hut', ['Hut']), 'H vs h is read from the guess');
+console.assert(!missedCapital('Ohr', ['ohr']) && !missedCapital('cat', ['cat']), 'size-only letters and lowercase words skip it');
+
+function showDone() {
+  const btn = $('#done');
+  if (btn.style.visibility !== 'hidden') return;
+  btn.style.visibility = 'visible';
+  btn.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.15)', offset: .7 }, { transform: 'scale(1)' }], { duration: 600, delay: 700, fill: 'backwards', easing: 'ease-out' });
+}
+
+const checkLabel = () => `✍️ ${LANG[lang].check}`;
+async function checkWriting() {
+  const btn = $('#check');
+  if (!strokes.length) { shake($('#padPanel')); return; }
+  btn.disabled = true; btn.textContent = '⏳';
+  try {
+    const guesses = await recognize();
+    console.log('handwriting guesses:', guesses);
+    const matched = isMatch(current[0], guesses);
+    const offLines = matched ? offLineBoxes() : [];
+    const capital = matched && (missedCapital(current[0], guesses) || offLines.some(box => box.capital));
+    if (matched && !capital && !offLines.length) {
+      sfx.win(); confetti(260); stamp('🐒'); say(pick(LANG[lang].praise));
+      if (!writingRewarded) { writingRewarded = true; addStars(2); }
+      showDone();
+      return;
+    }
+    if (!matched) { stamp('🙈'); say(LANG[lang].retry); }
+    else { lineHint = offLines.length ? offLines : null; redraw(); stamp(capital ? '🔠' : '📏'); say(capital ? LANG[lang].capital : LANG[lang].lines); }
+    sfx.oops(); shake($('#padPanel'));
+    if (++failedChecks >= 3) showDone(); // never leave him stuck on one word
+  } catch (err) {
+    console.error(err);
+    sfx.oops(); stamp('📶');
+    showDone(); // can't check without Google: let the paper practice count
+  } finally {
+    btn.disabled = false; btn.textContent = checkLabel();
+  }
+}
+
+// ---------- wire up ----------
+document.querySelectorAll('#langs button').forEach(b => b.onclick = () => setLang(b.dataset.lang));
+$('#magic').onclick = roll;
+$('#word').onclick = () => { bounce($('#pic')); say(current[0]); };
+$('#undo').onclick = () => { strokes.pop(); lineHint = null; redraw(); };
+$('#clear').onclick = () => { strokes = []; lineHint = null; redraw(); };
+$('#check').onclick = checkWriting;
+$('#help').onclick = showHow;
+$('#done').onclick = done;
+addEventListener('pointerdown', () => document.documentElement.requestFullscreen?.().catch(() => {}), { once: true });
+speechSynthesis.getVoices();
+$('#starCount').textContent = stars;
+setLang(lang);
+</script>
+</body>
+</html>
