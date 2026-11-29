@@ -193,7 +193,9 @@ const WORDS = {
   de: [['Hut','🎩'],['Bus','🚌'],['Zug','🚆'],['Eis','🍦'],['Ohr','👂'],['Arm','💪'],['Bär','🐻'],['Hai','🦈'],['Kuh','🐮'],['Reh','🦌'],
        ['Uhu','🦉'],['Tor','🥅'],['Rad','🚲'],['Tee','🍵'],['Fuß','🦶'],['Ski','🎿'],['Axt','🪓'],['Ufo','🛸'],['Bad','🛁'],['Oma','👵'],
        ['Opa','👴'],['Tür','🚪'],['Uhr','⏰'],['Lok','🚂'],['Wal','🐳'],['Ara','🦜'],['Fee','🧚'],['Tal','🏞️'],['See','🌊'],['Heu','🌾'],
-       ['Jet','✈️'],['Dom','⛪'],['Tau','💧']],
+       ['Jet','✈️'],['Dom','⛪'],['Tau','💧'],
+       // small first letter: German nouns always start big, so these are other kinds of words
+       ['rot','🔴'],['gut','👍'],['neu','🆕'],['süß','🍭'],['alt','🧓']],
   ar: [['قَلَم','✏️'],['بَاب','🚪'],['بَيْت','🏠'],['شَمْس','☀️'],['قَمَر','🌙'],['نَمِر','🐯'],['أَسَد','🦁'],['فِيل','🐘'],['جَمَل','🐫'],['كَلْب','🐶'],
        ['قِطَّة','🐱'],['سَمَك','🐟'],['بَحْر','🌊'],['نَحْل','🐝'],['وَرْد','🌹'],['عَيْن','👁️'],['أُذُن','👂'],['مَوْز','🍌'],['خُبْز','🍞'],['دِيك','🐓'],
        ['بَطَّة','🦆'],['كُرَة','⚽'],['ثَلْج','❄️'],['فَأْر','🐭'],['عِنَب','🍇'],['جَبَل','⛰️'],['مَطَر','🌧️'],['نَخْل','🌴'],['لَبَن','🥛'],['قِرْد','🐒'],
@@ -559,9 +561,9 @@ function goHome() {
 async function roll() {
   rolling = true; $('#magic').disabled = true;
   document.body.classList.add('party'); $('#magicWrap').classList.add('rolling');
-  const word = nextWord();
-  for (let d = 50; d < 380; d *= 1.15) { $('#reel').textContent = pick(WORDS[lang])[1]; sfx.tick(); await sleep(d); }
-  $('#reel').textContent = word[1];
+  const word = nextWord(), decoys = WORDS[lang].filter(w => w !== word);
+  for (let d = 50; d < 380; d *= 1.15) { $('#reel').textContent = pick(decoys)[1]; sfx.tick(); await sleep(d); }
+  $('#reel').textContent = recognizer() ? '❓' : word[1]; // the picture stays a surprise until he has read the word
   $('#magicWrap').classList.replace('rolling', 'boom');
   sfx.fanfare(); confetti(180);
   await sleep(650);
@@ -569,9 +571,11 @@ async function roll() {
   rolling = false;
   showWord(word);
 }
+// English words sometimes start with a capital letter, so he practises both forms (German nouns already do).
+const showForm = word => lang === 'en' && Math.random() < .4 ? word[0].toUpperCase() + word.slice(1) : word;
 function showWord(w) {
-  current = w;
-  const [word, pic] = w;
+  current = [showForm(w[0]), w[1], w[0]]; // [as shown, picture, as listed: the sticker key]
+  const [word, pic] = current;
   $('#pic').textContent = pic;
   $('#wordText').textContent = word;
   $('#letters').dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -676,7 +680,8 @@ function measureFit() {
   const m = t => pctx.measureText(t);
   const asc = m('Hdl').actualBoundingBoxAscent / 100, xh = m('xvz').actualBoundingBoxAscent / 100, desc = m('gjpy').actualBoundingBoxDescent / 100;
   const scale = { en: 1, de: 1, ar: (asc + desc) * 100 / (m('ا').actualBoundingBoxAscent + m('ن').actualBoundingBoxDescent) };
-  const widest = Math.max(...Object.entries(WORDS).flatMap(([l, words]) => words.map(([w]) => m(bare(w)).width / 100 * scale[l])));
+  const widest = Math.max(...Object.entries(WORDS).flatMap(([l, words]) => words.flatMap(([w]) =>
+    [w, w[0].toUpperCase() + w.slice(1)].map(form => m(bare(form)).width / 100 * scale[l])))); // either first-letter form fits
   return { asc, xh, desc, scale, widest };
 }
 function lineLayout(w, h) {
@@ -907,7 +912,7 @@ async function checkWriting() {
     if (matched && !capital && !offLines.length) {
       sfx.win(); confetti(260); stamp('🐒'); say(pick(LANG[lang].praise));
       if (!writingRewarded) {
-        writingRewarded = true; addStars(2); collectSticker(current[0], current[1]);
+        writingRewarded = true; addStars(2); collectSticker(current[2], current[1]);
         if (!hintUsed && hintCredits < HINT_EVERY) { hintCredits++; store.set('hintCredits', hintCredits); updateHintButton(); }
       }
       showDone();
