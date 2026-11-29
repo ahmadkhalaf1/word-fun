@@ -570,7 +570,7 @@ function readTurnFailed(heard) {
 // Runs on the tablet with a word list: it can only answer with the app's words (or "[unk]" for anything else), so it
 // decides "did he say this word?" instead of guessing freely like Chrome. Arabic has no small model, so it stays on Chrome.
 // Until a model has loaded, or if it fails, Chrome's recognizer is used.
-const VOSK_JS = 'https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js';
+const VOSK_JS = 'vendor/vosk-browser-0.0.8.js'; // vosk-browser 0.0.8, hosted here with the models rather than run from a CDN
 const VOSK_MODELS = { en: 'models/vosk-model-small-en-us-0.15.tar.gz', de: 'models/vosk-model-small-de-0.15.tar.gz' };
 let vosk = null, voskScript = null, micIn = null, stopVoskTurn = null;
 function loadVosk(l) {
