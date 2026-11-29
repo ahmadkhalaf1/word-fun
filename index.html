@@ -525,7 +525,7 @@ function listen() {
   // The recognizer needs a moment before it really listens; a child who speaks at once loses the first sound
   // ("en" for pen). So the mic turns green with a "ding" only once audio capture has started (once per turn).
   const nowListening = () => { if (mic.classList.replace('starting', 'listening')) tone(880, .12, 'sine', 0, .15); };
-  const notThisWord = () => current !== word || readOk;
+  const notThisWord = () => current !== word || readOk || turn !== listenTurn;
   const turnOver = () => { stopListening(); readTurnFailed(heard); };
   const session = () => {
     rec = activeRec = new Recognition();
@@ -580,11 +580,15 @@ function loadVosk(l) {
   if (!vosk) return;
   const mine = vosk;
   voskScript ||= new Promise((ok, bad) => { const s = document.createElement('script'); s.src = VOSK_JS; s.onload = ok; s.onerror = bad; document.head.append(s); });
-  voskScript.then(() => Vosk.createModel(VOSK_MODELS[l]))
-    .then(model => { if (vosk === mine) mine.model = model; else model.terminate(); })
+  voskScript.then(() => Vosk.createModel(new URL(VOSK_MODELS[l], document.baseURI).href)) // absolute: the worker may resolve paths differently
+    .then(model => { if (vosk === mine) { mine.model = model; updateVersionLabel(); } else model.terminate(); })
     .catch(err => console.warn('vosk:', err));
 }
-// the microphone stays open while words are on screen, and is released on the monkey screen
+// the parent can see which engine listens: "🎙️ offline" = Vosk, otherwise Chrome
+const VERSION_TEXT = 'Version ' + new Date(document.lastModified).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const updateVersionLabel = () => { $('#version').textContent = VERSION_TEXT + (vosk?.model && vosk.lang === lang ? ' · 🎙️ offline' : ''); };
+// The microphone is only open during a listening turn: an open stream can switch Android's audio to "call mode",
+// which makes the app's own sounds quieter.
 async function micInput() {
   if (micIn) return micIn;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
@@ -594,10 +598,9 @@ async function micInput() {
   source.connect(proc); proc.connect(ctx.destination);
   return micIn = input;
 }
-function releaseMic() {
-  stopVoskTurn?.();
-  micIn?.stream.getTracks().forEach(t => t.stop()); micIn?.ctx.close(); micIn = null;
-}
+function closeMic() { micIn?.stream.getTracks().forEach(t => t.stop()); micIn?.ctx.close(); micIn = null; }
+function releaseMic() { stopVoskTurn?.(); closeMic(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseMic(); });
 async function listenVosk() {
   if (listening || readOk) return;
   const word = current, micBtn = $('#mic'), turn = ++listenTurn, heard = new Set();
@@ -610,11 +613,15 @@ async function listenVosk() {
     if (err.name === 'NotAllowedError') showNotice(MIC_BLOCKED);
     return;
   }
-  if (turn !== listenTurn || current !== word || readOk) return release();
+  if (turn !== listenTurn || current !== word || readOk || !vosk?.model) { closeMic(); return release(); }
   const grammar = JSON.stringify([...new Set(WORDS[lang].map(([w]) => bare(w).toLowerCase())), '[unk]']);
   const rec = new vosk.model.KaldiRecognizer(input.ctx.sampleRate, grammar);
   let finished = false;
-  const stop = () => { if (finished) return; finished = true; input.onAudio = null; rec.remove(); release(); if (stopVoskTurn === stop) stopVoskTurn = null; };
+  const stop = () => {
+    if (finished) return;
+    finished = true; input.onAudio = null; rec.remove(); closeMic(); release();
+    if (stopVoskTurn === stop) stopVoskTurn = null;
+  };
   stopVoskTurn = stop;
   const check = text => {
     if (finished || !text?.trim()) return;
@@ -625,7 +632,8 @@ async function listenVosk() {
   };
   rec.on('partialresult', m => check(m.result.partial));
   rec.on('result', m => check(m.result.text));
-  input.onAudio = buffer => { if (!finished) rec.acceptWaveform(buffer); };
+  // skip sound while the app itself talks (a letter tile saying "B" must not unlock "bee")
+  input.onAudio = buffer => { if (!finished && !(playing && !playing.paused) && !speechSynthesis.speaking) rec.acceptWaveform(buffer); };
   micBtn.classList.replace('starting', 'listening'); tone(880, .12, 'sine', 0, .15); // speak now
   setTimeout(() => {
     if (finished) return;
@@ -641,13 +649,13 @@ async function listenVosk() {
 // ---------- screens ----------
 function setLang(l) {
   if (rolling) return;
-  lang = l; store.set('lang', l); loadVosk(l);
+  lang = l; store.set('lang', l); loadVosk(l); updateVersionLabel();
   document.querySelectorAll('#langs button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));
   $('#check').textContent = checkLabel();
   goHome();
 }
 function goHome() {
-  releaseMic();
+  releaseMic(); listenTurn++; listening = false; try { activeRec?.abort(); } catch {} // end any listening turn
   $('#learn').hidden = true; $('#home').hidden = false;
   $('#magicWrap').className = 'magicWrap'; $('#reel').textContent = '🐵'; $('#magic').disabled = false;
 }
@@ -1044,8 +1052,7 @@ speechSynthesis.getVoices();
 $('#album').onclick = openAlbum;
 $('#albumClose').onclick = () => { $('#albumView').hidden = true; };
 $('#starCount').textContent = stars;
-// the server's Last-Modified time = when this version was published
-$('#version').textContent = 'Version ' + new Date(document.lastModified).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+updateVersionLabel(); // the server's Last-Modified time = when this version was published
 updateAlbumCount();
 updateHintButton();
 updatePeekButton();
