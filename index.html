@@ -406,9 +406,14 @@ const SOUNDS_LIKE = {
 };
 const speechNorm = s => norm(s).replace(/[.,!?؟،"']/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 // How a word sounds rather than how it is spelled. Single words have no context, so the recognizer often picks a
-// same-sounding spelling: German Rad→Rat, Wal→Wahl, Zug→Zuck, Lok→Lock, Uhr→Ur; Arabic adds an article (القرد).
+// same-sounding spelling: German Rad→Rat, Wal→Wahl, Zug→Zuck, Lok→Lock, Uhr→Ur; English cat→Kat, dog→dock/doc,
+// bee→B, dogs; Arabic adds an article (القرد). Vowels are kept: reading cat as "cut" is a real mistake.
 function soundKey(text, l) {
   let k = speechNorm(text);
+  if (l === 'en') k = k.replace(/(?<=...)s$/, '') // a plural the recognizer added (dogs → dog, but bus stays)
+    .replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks')
+    .replace(/(.)\1/g, '$1').replace(/(?<=.)e$/, '')
+    .replace(/d$/, 't').replace(/g$/, 'k').replace(/b$/, 'p').replace(/v$/, 'f').replace(/z$/, 's'); // accent: final consonants voiceless
   if (l === 'de') k = k.replace(/ph/g, 'f').replace(/v/g, 'f').replace(/ck/g, 'k').replace(/chs|x/g, 'ks').replace(/tz|z/g, 'ts')
     .replace(/äu|eu/g, 'oi').replace(/ei|ai|ey|ay/g, 'ai').replace(/ä/g, 'e').replace(/([aeiouöü])h/g, '$1').replace(/(.)\1/g, '$1')
     .replace(/d$/, 't').replace(/g$/, 'k').replace(/b$/, 'p'); // German final consonants sound voiceless
@@ -422,7 +427,8 @@ function readMatches(target, heard, l) {
 console.assert(readMatches('bee', ['B'], 'en') && readMatches('Bär', ['der Bär'], 'de') && readMatches('قِطَّة', ['قطه'], 'ar'), 'reading matches');
 console.assert(['Rat', 'Wahl', 'Zuck', 'Lock', 'Ur', 'Fus', 'T'].every((h, i) => readMatches(['Rad', 'Wal', 'Zug', 'Lok', 'Uhr', 'Fuß', 'Tee'][i], [h], 'de')), 'german sound-alikes');
 console.assert(readMatches('قِرْد', ['القرد'], 'ar') && readMatches('Ufo', ['U F O'], 'de'), 'article and spelled-out words');
-console.assert(!readMatches('cat', ['cut', 'cap'], 'en') && !readMatches('Hut', ['Hat'], 'de'), 'reading rejects other words');
+console.assert(['Kat', 'dock', 'doc', 'dogs', 'pigs', 'B', 'ax', 'pi', 'Kap'].every((h, i) => readMatches(['cat', 'dog', 'dog', 'dog', 'pig', 'bee', 'axe', 'pie', 'cap'][i], [h], 'en')), 'english sound-alikes');
+console.assert(!readMatches('cat', ['cut', 'cap'], 'en') && !readMatches('Hut', ['Hat'], 'de') && !readMatches('pig', ['big'], 'en'), 'reading rejects other words');
 
 // For the parent: Chrome on Android refuses permission prompts while another app draws over the screen.
 const MIC_BLOCKED = '🎤 <b>The microphone is blocked</b>, so reading out loud is skipped for now. '
