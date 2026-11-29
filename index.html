@@ -402,6 +402,7 @@ function openAlbum() {
 
 // ---------- read it first: the word is read out loud before its picture, sound, hint and writing unlock ----------
 const recognizer = () => window.SpeechRecognition || window.webkitSpeechRecognition; // missing in some browsers: reading is skipped
+const readingOn = () => !!recognizer();
 const SPEECH_LANG = { en: 'en-US', de: 'de-DE', ar: 'ar-SA' };
 // what the recognizer may write for a correctly read short word (letter names, other spellings)
 const SOUNDS_LIKE = {
@@ -486,6 +487,7 @@ function showNotice(html) {
 // The picture can be shown without reading once, then only again after 3 words read out loud.
 const PEEK_EVERY = 3;
 let peekCredits = store.get('peekCredits', PEEK_EVERY), readOk = true, failedReads = 0, listening = false;
+let activeRec = null, listenTurn = 0; // a new word ends the previous word's listening turn
 function updatePeekButton() {
   const btn = $('#peek'), wait = Math.max(0, PEEK_EVERY - peekCredits);
   btn.textContent = wait ? '🔒' : '👀';
@@ -493,6 +495,7 @@ function updatePeekButton() {
 }
 function setReading(locked) {
   readOk = !locked;
+  if (!locked) try { activeRec?.abort(); } catch {} // unlocked (read, peeked or skipped): stop listening
   $('#heard').textContent = '';
   $('#pic').textContent = locked ? '❓' : current[1];
   $('#pic').classList.toggle('locked', locked);
@@ -509,41 +512,56 @@ function peek() {
   peekCredits = 0; store.set('peekCredits', 0); updatePeekButton();
   setReading(false); sfx.pop(); bounce($('#pic'));
 }
+// One listening turn lasts up to 8 seconds. Android's recognizer stops at the first pause, so it is restarted silently
+// until the time is up: he can hesitate, start late or say the word again, and any good try unlocks it at once.
+const LISTEN_MS = 8000;
 function listen() {
   const Recognition = recognizer();
-  if (listening || !Recognition) return;
-  const rec = new Recognition(), word = current, mic = $('#mic'), heard = new Set();
-  let finished = false;
-  // interim guesses too: the right word often shows up before the final guess "corrects" it to something else
-  rec.lang = SPEECH_LANG[lang]; rec.maxAlternatives = 5; rec.interimResults = true;
-  rec.onresult = e => {
-    for (const result of e.results) for (const alt of result) if (alt.transcript.trim()) heard.add(alt.transcript.trim());
-    if (finished || current !== word || readOk || !readMatches(word[0], [...heard], lang)) return;
-    finished = true; rec.abort(); unlockByReading();
-  };
-  rec.onerror = e => {
-    console.warn('speech:', e.error);
-    // no microphone, no permission or no internet: reading can't be checked here, so it must not block him
-    if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(e.error)) {
-      finished = true; setReading(false);
-      if (e.error.endsWith('not-allowed')) showNotice(MIC_BLOCKED);
-    }
-  };
-  // The recognizer needs a moment after the tap before it really listens; a child who speaks at once loses the first
-  // sound ("en" for pen). So the mic turns green with a "ding" only once audio capture has started.
+  if (listening || !Recognition || readOk) return;
+  const word = current, mic = $('#mic'), heard = new Set(), deadline = performance.now() + LISTEN_MS, turn = ++listenTurn;
+  let finished = false, rec = null;
+  const stopListening = () => { if (turn === listenTurn) { listening = false; mic.classList.remove('starting', 'listening'); } };
+  // The recognizer needs a moment before it really listens; a child who speaks at once loses the first sound
+  // ("en" for pen). So the mic turns green with a "ding" only once audio capture has started (once per turn).
   const nowListening = () => { if (mic.classList.replace('starting', 'listening')) tone(880, .12, 'sine', 0, .15); };
-  rec.onstart = rec.onaudiostart = nowListening;
-  rec.onend = () => {
-    listening = false; mic.classList.remove('starting', 'listening');
-    if (finished || current !== word || readOk) return;
-    if (!heard.size) { $('#heard').textContent = '👂 …'; sfx.oops(); shake(mic); return; } // heard nothing: just try again
+  const notThisWord = () => current !== word || readOk;
+  const turnOver = () => {
+    stopListening();
+    if (!heard.size) { $('#heard').textContent = '👂 …'; sfx.oops(); shake(mic); return; } // heard nothing: tap to try again
     console.log('heard:', [...heard]);
-    $('#heard').textContent = `👂 ${[...heard].at(-1)}`; // what it understood, so a parent can see why it didn't match
     sfx.oops(); shake(mic); stamp('🙈'); say(LANG[lang].retry);
     if (++failedReads >= 3) $('#skip').hidden = false; // never stuck: he may skip (no bananas)
   };
+  const session = () => {
+    rec = activeRec = new Recognition();
+    // interim guesses too: the right word often shows up before the final guess "corrects" it to something else
+    rec.lang = SPEECH_LANG[lang]; rec.maxAlternatives = 5; rec.interimResults = true; rec.continuous = true;
+    rec.onstart = rec.onaudiostart = nowListening;
+    rec.onresult = e => {
+      for (const result of e.results) for (const alt of result) if (alt.transcript.trim()) heard.add(alt.transcript.trim());
+      const latest = e.results[e.results.length - 1]?.[0]?.transcript.trim();
+      if (latest) $('#heard').textContent = `👂 ${latest}`; // live: shows it is listening, and what it understood
+      if (finished || notThisWord() || !readMatches(word[0], [...heard], lang)) return;
+      finished = true; rec.abort(); stopListening(); unlockByReading();
+    };
+    rec.onerror = e => {
+      console.warn('speech:', e.error);
+      // no microphone, no permission or no internet: reading can't be checked here, so it must not block him
+      if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(e.error)) {
+        finished = true; stopListening(); setReading(false);
+        if (e.error.endsWith('not-allowed')) showNotice(MIC_BLOCKED);
+      }
+    };
+    rec.onend = () => {
+      if (finished) return;
+      if (notThisWord()) { finished = true; return stopListening(); }
+      if (performance.now() < deadline) return session(); // keep listening
+      finished = true; turnOver();
+    };
+    try { rec.start(); } catch { finished = true; stopListening(); }
+  };
   listening = true; mic.classList.add('starting'); $('#heard').textContent = '';
-  try { rec.start(); } catch { listening = false; mic.classList.remove('starting'); }
+  session();
 }
 
 // ---------- screens ----------
@@ -563,7 +581,7 @@ async function roll() {
   document.body.classList.add('party'); $('#magicWrap').classList.add('rolling');
   const word = nextWord(), decoys = WORDS[lang].filter(w => w !== word);
   for (let d = 50; d < 380; d *= 1.15) { $('#reel').textContent = pick(decoys)[1]; sfx.tick(); await sleep(d); }
-  $('#reel').textContent = recognizer() ? '❓' : word[1]; // the picture stays a surprise until he has read the word
+  $('#reel').textContent = readingOn() ? '❓' : word[1]; // with reading on, the picture stays a surprise until he has read the word
   $('#magicWrap').classList.replace('rolling', 'boom');
   sfx.fanfare(); confetti(180);
   await sleep(650);
@@ -589,7 +607,9 @@ function showWord(w) {
   centerTiles();
   strokes = []; penSeen = false; ghost = 0; writingRewarded = false; lineHint = null; failedChecks = 0; hintUsed = false; checkedVersion = -1;
   $('#done').hidden = true; $('#check').hidden = false; $('#skip').hidden = true;
-  failedReads = 0; setReading(!!recognizer());
+  listenTurn++; listening = false; $('#mic').classList.remove('starting', 'listening'); try { activeRec?.abort(); } catch {}
+  failedReads = 0; setReading(readingOn());
+  if (!readOk) { const shown = current; setTimeout(() => { if (current === shown && !readOk) listen(); }, 1200); } // listens by itself once the card has landed
   releaseVoices();
   [word, ...[...bare(word)].map(letterName)].forEach(text => ttsAudio(text)); // preload, so taps speak instantly
   $('#home').hidden = true; $('#learn').hidden = false;
