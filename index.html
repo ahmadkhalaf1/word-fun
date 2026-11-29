@@ -416,9 +416,9 @@ function soundKey(text, l) {
   let k = speechNorm(text);
   if (l === 'en') k = k.replace(/(?<=...)s$/, '') // a plural the recognizer added (dogs → dog, but bus stays)
     .replace(/([aeiou])w/g, '$1').replace(/w/g, 'v') // w inside a vowel (cow, owl) is a vowel; a German accent says web as "veb"
-    .replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks')
-    .replace(/(.)\1/g, '$1').replace(/(?<=.)e$/, '')
-    .replace(/d$/, 't').replace(/g$/, 'k').replace(/b$/, 'p').replace(/v$/, 'f').replace(/z$/, 's'); // accent: final consonants voiceless
+    .replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks').replace(/z/g, 's')
+    .replace(/(.)\1/g, '$1').replace(/(?<=[aeiouy][^aeiouy]*)e$/, '') // a silent final e needs an earlier vowel (ice, pie; not see)
+    .replace(/d$/, 't').replace(/g$/, 'k').replace(/b$/, 'p').replace(/v$/, 'f'); // accent: final consonants voiceless
   if (l === 'de') k = k.replace(/ph/g, 'f').replace(/v/g, 'f').replace(/ck/g, 'k').replace(/chs|x/g, 'ks').replace(/tz|z/g, 'ts')
     .replace(/äu|eu/g, 'oi').replace(/ei|ai|ey|ay/g, 'ai').replace(/ä/g, 'e').replace(/([aeiouöü])h/g, '$1').replace(/(.)\1/g, '$1')
     .replace(/d$/, 't').replace(/g$/, 'k').replace(/b$/, 'p'); // German final consonants sound voiceless
@@ -429,11 +429,14 @@ function soundKey(text, l) {
 }
 function readMatches(target, heard, l) {
   const key = soundKey(target, l), alsoOk = new Set((SOUNDS_LIKE[l]?.[speechNorm(target)] || []).map(speechNorm));
-  // An accent blurs vowels so much (pot heard as "put", cap as "cup") that speech can only check the consonants, each
-  // in its place (ant ≠ net); the handwriting check verifies the exact spelling. One-consonant words (bee, tea) need a full match.
-  const shape = k => k.replace(/[aeiouyäöü]+/g, 'V'), want = shape(key), lenient = l !== 'ar' && want.replace(/V/g, '').length >= 2;
-  // also a soft h the recognizer missed ("at" for hat) and an r it imagined in a word without one ("hard" for hat)
-  const close = s => s === want || (want[0] === 'h' && s === want.slice(1)) || (!want.includes('r') && s.replace(/r/g, '') === want);
+  // An accent blurs vowels so much (pot heard as "put", cap as "cup", sea as "Sie") that speech can only check the
+  // consonants, each in its place (ant ≠ net); the handwriting check verifies the exact spelling. Words with no
+  // consonant at all (eye, Uhu) need a full match.
+  const shape = k => k.replace(/[aeiouyäöü]+/g, 'V'), consonantCount = want => want.replace(/V/g, '').length;
+  const want = shape(key), lenient = l !== 'ar' && consonantCount(want) >= 1;
+  // also a soft h the recognizer missed ("at" for hat, longer words only) and an r it imagined before a consonant ("hard")
+  const close = s => s === want || (want[0] === 'h' && consonantCount(want) >= 2 && s === want.slice(1))
+    || (!want.includes('r') && s.replace(/r(?=[^V])/g, '') === want);
   return heard.some(text => [...text.split(/\s+/), text.replace(/\s+/g, '')].some(token => {
     const k = soundKey(token, l);
     return k === key || alsoOk.has(speechNorm(token)) || (lenient && close(shape(k)));
@@ -444,7 +447,9 @@ console.assert(['Rat', 'Wahl', 'Zuck', 'Lock', 'Ur', 'Fus', 'T'].every((h, i) =>
 console.assert(readMatches('قِرْد', ['القرد'], 'ar') && readMatches('Ufo', ['U F O'], 'de'), 'article and spelled-out words');
 console.assert(['Kat', 'dock', 'doc', 'dogs', 'pigs', 'B', 'ax', 'pi', 'Kap'].every((h, i) => readMatches(['cat', 'dog', 'dog', 'dog', 'pig', 'bee', 'axe', 'pie', 'cap'][i], [h], 'en')), 'english sound-alikes');
 console.assert(readMatches('pot', ['put'], 'en') && readMatches('cap', ['cup'], 'en') && readMatches('Hut', ['Hat'], 'de'), 'accent vowels');
-console.assert(!readMatches('cap', ['cat'], 'en') && !readMatches('pig', ['big'], 'en') && !readMatches('tea', ['to'], 'en'), 'reading rejects other consonants');
+console.assert(!readMatches('cap', ['cat'], 'en') && !readMatches('pig', ['big'], 'en') && !readMatches('sea', ['tea'], 'en'), 'reading rejects other consonants');
+console.assert(['see', 'Sie', 'si', 'C', 'zee', 'Sea.'].every(h => readMatches('sea', [h], 'en')) && readMatches('bee', ['bi'], 'en') && readMatches('See', ['Sie'], 'de'), 'one-consonant words');
+console.assert(!readMatches('Hai', ['ei'], 'de') && !readMatches('eye', ['a'], 'en'), 'no-consonant words stay strict');
 console.assert([['web', 'veb'], ['cow', 'Kau'], ['owl', 'Al'], ['fox', 'Fuchs'], ['ear', 'year'], ['ice', 'eyes']].every(([t, h]) => readMatches(t, [h], 'en')), 'english accent');
 console.assert(readMatches('Reh', ['R'], 'de') && readMatches('Ufo', ['U-F-O'], 'de'), 'german letters and hyphens');
 console.assert(['at', 'hard', 'heart', 'that', 'hot', 'had'].every(h => readMatches('hat', [h], 'en')) && !readMatches('hat', ['cat'], 'en'), 'hat');
