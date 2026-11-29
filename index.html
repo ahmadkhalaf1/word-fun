@@ -400,34 +400,43 @@ const recognizer = () => window.SpeechRecognition || window.webkitSpeechRecognit
 const SPEECH_LANG = { en: 'en-US', de: 'de-DE', ar: 'ar-SA' };
 // what the recognizer may write for a correctly read short word (letter names, other spellings)
 const SOUNDS_LIKE = {
-  en: { bee: ['b', 'be'], sea: ['see', 'c'], eye: ['i', 'aye'], tea: ['t', 'tee'], pie: ['pi'], ant: ['aunt'], bow: ['bo', 'beau'],
-        boy: ['buoy'], sun: ['son'], axe: ['ax'], key: ['quay'], jet: ['jett'] },
-  de: { tee: ['t'], see: ['c'], ski: ['schi'], kuh: ['q'], tau: ['tao'], hai: ['hi'], tor: ['thor'], eis: ['ice'], fee: ['v'] },
+  en: { bee: ['b', 'be'], sea: ['see', 'c', 'si'], eye: ['i', 'aye'], tea: ['t', 'tee'], pie: ['pi', 'pai'], ant: ['aunt'], bow: ['beau'],
+        boy: ['buoy', 'boi'], toy: ['toi'], sun: ['son'], axe: ['ax', 'acts'], key: ['quay', 'ki'], jet: ['jett', 'get'], ear: ['year'],
+        ice: ['eyes'], cow: ['kau'], owl: ['al', 'aul'], car: ['ka', 'kah'], fox: ['fuchs'], gem: ['jem', 'gym'], arm: ['am'],
+        hat: ['that', 'what'] },
+  de: { tee: ['t'], see: ['c'], ski: ['schi'], kuh: ['q'], tau: ['tao'], hai: ['hi'], tor: ['thor'], eis: ['ice'], fee: ['v'],
+        reh: ['r', 'ray'], ohr: ['oh'] },
 };
-const speechNorm = s => norm(s).replace(/[.,!?؟،"']/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+// letters only: the recognizer sometimes adds punctuation or hyphens ("U-F-O"); tashkeel goes too
+const speechNorm = s => norm(s).replace(/[^\p{L}]/gu, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 // How a word sounds rather than how it is spelled. Single words have no context, so the recognizer often picks a
 // same-sounding spelling: German Rad→Rat, Wal→Wahl, Zug→Zuck, Lok→Lock, Uhr→Ur; English cat→Kat, dog→dock/doc,
 // bee→B, dogs; Arabic adds an article (القرد).
 function soundKey(text, l) {
   let k = speechNorm(text);
   if (l === 'en') k = k.replace(/(?<=...)s$/, '') // a plural the recognizer added (dogs → dog, but bus stays)
+    .replace(/([aeiou])w/g, '$1').replace(/w/g, 'v') // w inside a vowel (cow, owl) is a vowel; a German accent says web as "veb"
     .replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks')
     .replace(/(.)\1/g, '$1').replace(/(?<=.)e$/, '')
     .replace(/d$/, 't').replace(/g$/, 'k').replace(/b$/, 'p').replace(/v$/, 'f').replace(/z$/, 's'); // accent: final consonants voiceless
   if (l === 'de') k = k.replace(/ph/g, 'f').replace(/v/g, 'f').replace(/ck/g, 'k').replace(/chs|x/g, 'ks').replace(/tz|z/g, 'ts')
     .replace(/äu|eu/g, 'oi').replace(/ei|ai|ey|ay/g, 'ai').replace(/ä/g, 'e').replace(/([aeiouöü])h/g, '$1').replace(/(.)\1/g, '$1')
     .replace(/d$/, 't').replace(/g$/, 'k').replace(/b$/, 'p'); // German final consonants sound voiceless
-  if (l === 'ar') k = k.replace(/^ال(?=.{3})/, '');
+  // Arabic: hamza spellings, and how children in Egypt or the Levant say ث ذ ظ ق (ثوم → "توم", ذئب → "ديب", قلم → "ألم")
+  if (l === 'ar') k = k.replace(/ئ/g, 'ي').replace(/ؤ/g, 'و').replace(/ء/g, 'ا').replace(/ث/g, 'ت').replace(/ذ/g, 'د').replace(/ظ/g, 'ض')
+    .replace(/ق/g, 'ا').replace(/^ال(?=.{3})/, '');
   return k;
 }
 function readMatches(target, heard, l) {
-  const ok = new Set([target, ...(SOUNDS_LIKE[l]?.[speechNorm(target)] || [])].map(t => soundKey(t, l)));
-  // An accent blurs vowels so much (pot heard as "put", cap as "cup") that speech can only check the consonants;
-  // the handwriting check verifies the exact spelling. Words with one consonant (bee, eye, tea) need a full match.
-  const consonants = k => k.replace(/[aeiouyäöü]/g, ''), want = consonants(soundKey(target, l));
+  const key = soundKey(target, l), alsoOk = new Set((SOUNDS_LIKE[l]?.[speechNorm(target)] || []).map(speechNorm));
+  // An accent blurs vowels so much (pot heard as "put", cap as "cup") that speech can only check the consonants, each
+  // in its place (ant ≠ net); the handwriting check verifies the exact spelling. One-consonant words (bee, tea) need a full match.
+  const shape = k => k.replace(/[aeiouyäöü]+/g, 'V'), want = shape(key), lenient = l !== 'ar' && want.replace(/V/g, '').length >= 2;
+  // also a soft h the recognizer missed ("at" for hat) and an r it imagined in a word without one ("hard" for hat)
+  const close = s => s === want || (want[0] === 'h' && s === want.slice(1)) || (!want.includes('r') && s.replace(/r/g, '') === want);
   return heard.some(text => [...text.split(/\s+/), text.replace(/\s+/g, '')].some(token => {
     const k = soundKey(token, l);
-    return ok.has(k) || (l !== 'ar' && want.length >= 2 && consonants(k) === want);
+    return k === key || alsoOk.has(speechNorm(token)) || (lenient && close(shape(k)));
   }));
 }
 console.assert(readMatches('bee', ['B'], 'en') && readMatches('Bär', ['der Bär'], 'de') && readMatches('قِطَّة', ['قطه'], 'ar'), 'reading matches');
@@ -436,6 +445,12 @@ console.assert(readMatches('قِرْد', ['القرد'], 'ar') && readMatches('U
 console.assert(['Kat', 'dock', 'doc', 'dogs', 'pigs', 'B', 'ax', 'pi', 'Kap'].every((h, i) => readMatches(['cat', 'dog', 'dog', 'dog', 'pig', 'bee', 'axe', 'pie', 'cap'][i], [h], 'en')), 'english sound-alikes');
 console.assert(readMatches('pot', ['put'], 'en') && readMatches('cap', ['cup'], 'en') && readMatches('Hut', ['Hat'], 'de'), 'accent vowels');
 console.assert(!readMatches('cap', ['cat'], 'en') && !readMatches('pig', ['big'], 'en') && !readMatches('tea', ['to'], 'en'), 'reading rejects other consonants');
+console.assert([['web', 'veb'], ['cow', 'Kau'], ['owl', 'Al'], ['fox', 'Fuchs'], ['ear', 'year'], ['ice', 'eyes']].every(([t, h]) => readMatches(t, [h], 'en')), 'english accent');
+console.assert(readMatches('Reh', ['R'], 'de') && readMatches('Ufo', ['U-F-O'], 'de'), 'german letters and hyphens');
+console.assert(['at', 'hard', 'heart', 'that', 'hot', 'had'].every(h => readMatches('hat', [h], 'en')) && !readMatches('hat', ['cat'], 'en'), 'hat');
+console.assert(![['ant', 'net'], ['ram', 'arm'], ['hat', 'tea'], ['ice', 'eye'], ['hog', 'cow']].some(([t, h]) => readMatches(t, [h], 'en'))
+  && !readMatches('Hut', ['Tee'], 'de'), 'consonants in their places');
+console.assert([['ثَوْر', 'تور'], ['ذِئْب', 'ديب'], ['ذِئْب', 'ذيب'], ['قَلَم', 'ألم'], ['فَأْر', 'فار']].every(([t, h]) => readMatches(t, [h], 'ar')) && !readMatches('قَلَم', ['علم'], 'ar'), 'arabic dialect');
 
 // For the parent: Chrome on Android refuses permission prompts while another app draws over the screen.
 const MIC_BLOCKED = '🎤 <b>The microphone is blocked</b>, so reading out loud is skipped for now. '
