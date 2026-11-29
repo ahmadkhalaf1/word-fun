@@ -402,7 +402,7 @@ function openAlbum() {
 
 // ---------- read it first: the word is read out loud before its picture, sound, hint and writing unlock ----------
 const recognizer = () => window.SpeechRecognition || window.webkitSpeechRecognition; // missing in some browsers: reading is skipped
-const readingOn = () => !!recognizer();
+const readingOn = () => !!recognizer() || !!(vosk?.model && vosk.lang === lang);
 const SPEECH_LANG = { en: 'en-US', de: 'de-DE', ar: 'ar-SA' };
 // what the recognizer may write for a correctly read short word (letter names, other spellings)
 const SOUNDS_LIKE = {
@@ -495,7 +495,7 @@ function updatePeekButton() {
 }
 function setReading(locked) {
   readOk = !locked;
-  if (!locked) try { activeRec?.abort(); } catch {} // unlocked (read, peeked or skipped): stop listening
+  if (!locked) { try { activeRec?.abort(); } catch {} stopVoskTurn?.(); } // unlocked (read, peeked or skipped): stop listening
   $('#heard').textContent = '';
   $('#pic').textContent = locked ? '❓' : current[1];
   $('#pic').classList.toggle('locked', locked);
@@ -516,6 +516,7 @@ function peek() {
 // until the time is up: he can hesitate, start late or say the word again, and any good try unlocks it at once.
 const LISTEN_MS = 8000;
 function listen() {
+  if (vosk?.model && vosk.lang === lang) return listenVosk();
   const Recognition = recognizer();
   if (listening || !Recognition || readOk) return;
   const word = current, mic = $('#mic'), heard = new Set(), deadline = performance.now() + LISTEN_MS, turn = ++listenTurn;
@@ -525,13 +526,7 @@ function listen() {
   // ("en" for pen). So the mic turns green with a "ding" only once audio capture has started (once per turn).
   const nowListening = () => { if (mic.classList.replace('starting', 'listening')) tone(880, .12, 'sine', 0, .15); };
   const notThisWord = () => current !== word || readOk;
-  const turnOver = () => {
-    stopListening();
-    if (!heard.size) { $('#heard').textContent = '👂 …'; sfx.oops(); shake(mic); return; } // heard nothing: tap to try again
-    console.log('heard:', [...heard]);
-    sfx.oops(); shake(mic); stamp('🙈'); say(LANG[lang].retry);
-    if (++failedReads >= 3) $('#skip').hidden = false; // never stuck: he may skip (no bananas)
-  };
+  const turnOver = () => { stopListening(); readTurnFailed(heard); };
   const session = () => {
     rec = activeRec = new Recognition();
     // interim guesses too: the right word often shows up before the final guess "corrects" it to something else
@@ -563,16 +558,96 @@ function listen() {
   listening = true; mic.classList.add('starting'); $('#heard').textContent = '';
   session();
 }
+function readTurnFailed(heard) {
+  const mic = $('#mic');
+  if (!heard.size) { $('#heard').textContent = '👂 …'; sfx.oops(); shake(mic); return; } // heard nothing: tap to try again
+  console.log('heard:', [...heard]);
+  sfx.oops(); shake(mic); stamp('🙈'); say(LANG[lang].retry);
+  if (++failedReads >= 3) $('#skip').hidden = false; // never stuck: he may skip (no bananas)
+}
+
+// ---------- offline recognition (Vosk) for English and German ----------
+// Runs on the tablet with a word list: it can only answer with the app's words (or "[unk]" for anything else), so it
+// decides "did he say this word?" instead of guessing freely like Chrome. Arabic has no small model, so it stays on Chrome.
+// Until a model has loaded, or if it fails, Chrome's recognizer is used.
+const VOSK_JS = 'https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js';
+const VOSK_MODELS = { en: 'models/vosk-model-small-en-us-0.15.tar.gz', de: 'models/vosk-model-small-de-0.15.tar.gz' };
+let vosk = null, voskScript = null, micIn = null, stopVoskTurn = null;
+function loadVosk(l) {
+  if (vosk?.lang === l) return;
+  vosk?.model?.terminate(); // one model in memory at a time
+  vosk = VOSK_MODELS[l] ? { lang: l, model: null } : null;
+  if (!vosk) return;
+  const mine = vosk;
+  voskScript ||= new Promise((ok, bad) => { const s = document.createElement('script'); s.src = VOSK_JS; s.onload = ok; s.onerror = bad; document.head.append(s); });
+  voskScript.then(() => Vosk.createModel(VOSK_MODELS[l]))
+    .then(model => { if (vosk === mine) mine.model = model; else model.terminate(); })
+    .catch(err => console.warn('vosk:', err));
+}
+// the microphone stays open while words are on screen, and is released on the monkey screen
+async function micInput() {
+  if (micIn) return micIn;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+  const ctx = new AudioContext(), source = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+  const input = { ctx, stream, onAudio: null };
+  proc.onaudioprocess = e => input.onAudio?.(e.inputBuffer);
+  source.connect(proc); proc.connect(ctx.destination);
+  return micIn = input;
+}
+function releaseMic() {
+  stopVoskTurn?.();
+  micIn?.stream.getTracks().forEach(t => t.stop()); micIn?.ctx.close(); micIn = null;
+}
+async function listenVosk() {
+  if (listening || readOk) return;
+  const word = current, micBtn = $('#mic'), turn = ++listenTurn, heard = new Set();
+  listening = true; micBtn.classList.add('starting'); $('#heard').textContent = '';
+  const release = () => { if (turn === listenTurn) { listening = false; micBtn.classList.remove('starting', 'listening'); } };
+  let input;
+  try { input = await micInput(); await input.ctx.resume(); }
+  catch (err) { // no microphone or no permission: reading can't be checked here, so it must not block him
+    console.warn('mic:', err); release(); setReading(false);
+    if (err.name === 'NotAllowedError') showNotice(MIC_BLOCKED);
+    return;
+  }
+  if (turn !== listenTurn || current !== word || readOk) return release();
+  const grammar = JSON.stringify([...new Set(WORDS[lang].map(([w]) => bare(w).toLowerCase())), '[unk]']);
+  const rec = new vosk.model.KaldiRecognizer(input.ctx.sampleRate, grammar);
+  let finished = false;
+  const stop = () => { if (finished) return; finished = true; input.onAudio = null; rec.remove(); release(); if (stopVoskTurn === stop) stopVoskTurn = null; };
+  stopVoskTurn = stop;
+  const check = text => {
+    if (finished || !text?.trim()) return;
+    const clean = text.replace(/\[unk\]/g, '').trim();
+    heard.add(clean || '?'); $('#heard').textContent = `👂 ${clean || '?'}`; // live: what it understood ("?" = not one of the words)
+    if (current !== word || readOk) return stop();
+    if (clean && readMatches(word[0], [clean], lang)) { stop(); unlockByReading(); }
+  };
+  rec.on('partialresult', m => check(m.result.partial));
+  rec.on('result', m => check(m.result.text));
+  input.onAudio = buffer => { if (!finished) rec.acceptWaveform(buffer); };
+  micBtn.classList.replace('starting', 'listening'); tone(880, .12, 'sine', 0, .15); // speak now
+  setTimeout(() => {
+    if (finished) return;
+    rec.retrieveFinalResult();
+    setTimeout(() => {
+      if (finished) return;
+      stop();
+      if (turn === listenTurn && current === word && !readOk) readTurnFailed(heard);
+    }, 700);
+  }, LISTEN_MS);
+}
 
 // ---------- screens ----------
 function setLang(l) {
   if (rolling) return;
-  lang = l; store.set('lang', l);
+  lang = l; store.set('lang', l); loadVosk(l);
   document.querySelectorAll('#langs button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));
   $('#check').textContent = checkLabel();
   goHome();
 }
 function goHome() {
+  releaseMic();
   $('#learn').hidden = true; $('#home').hidden = false;
   $('#magicWrap').className = 'magicWrap'; $('#reel').textContent = '🐵'; $('#magic').disabled = false;
 }
@@ -607,7 +682,7 @@ function showWord(w) {
   centerTiles();
   strokes = []; penSeen = false; ghost = 0; writingRewarded = false; lineHint = null; failedChecks = 0; hintUsed = false; checkedVersion = -1;
   $('#done').hidden = true; $('#check').hidden = false; $('#skip').hidden = true;
-  listenTurn++; listening = false; $('#mic').classList.remove('starting', 'listening'); try { activeRec?.abort(); } catch {}
+  stopVoskTurn?.(); listenTurn++; listening = false; $('#mic').classList.remove('starting', 'listening'); try { activeRec?.abort(); } catch {}
   failedReads = 0; setReading(readingOn());
   if (!readOk) { const shown = current; setTimeout(() => { if (current === shown && !readOk) listen(); }, 1200); } // listens by itself once the card has landed
   releaseVoices();
