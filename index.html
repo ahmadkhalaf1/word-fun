@@ -90,7 +90,8 @@
   #readGate { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: #ffffffd9; }
   #heard { min-height: 1.4em; font-size: clamp(16px, 3vmin, 24px); color: #8a80b8; }
   #mic { font-size: min(13vmin, 100px); width: 1.6em; height: 1.6em; border-radius: 50%; background: #ff4d6d; color: #fff; box-shadow: 0 .08em 0 #c9184a; animation: pulse 1.4s ease-in-out infinite; }
-  #mic.listening { background: #2ecc71; box-shadow: 0 0 0 .15em #2ecc7155; animation-duration: .5s; }
+  #mic.starting { background: #ffb703; box-shadow: 0 .08em 0 #c98a00; animation: none; } /* wait: not listening yet */
+  #mic.listening { background: #2ecc71; box-shadow: 0 0 0 .15em #2ecc7155; animation-duration: .5s; } /* speak now */
   #pic { display: grid; place-items: center; height: 1.15em; font-size: min(26vmin, 220px); line-height: 1.1; animation: bob 2s ease-in-out infinite; } /* fixed height: ❓ and every emoji take the same space */
   #word { position: relative; font-size: min(13vmin, 110px); line-height: 1.3; background: none; color: #6a3cff; padding: 0; }
   #word small { position: absolute; inset-inline-start: 100%; top: 50%; transform: translateY(-50%); margin-inline-start: .25em; font-size: .45em; }
@@ -405,7 +406,7 @@ const SOUNDS_LIKE = {
   en: { bee: ['b', 'be'], sea: ['see', 'c', 'si'], eye: ['i', 'aye'], tea: ['t', 'tee'], pie: ['pi', 'pai'], ant: ['aunt'], bow: ['beau'],
         boy: ['buoy', 'boi'], toy: ['toi'], sun: ['son'], axe: ['ax', 'acts'], key: ['quay', 'ki'], jet: ['jett', 'get'], ear: ['year'],
         ice: ['eyes'], cow: ['kau'], owl: ['al', 'aul'], car: ['ka', 'kah'], fox: ['fuchs'], gem: ['jem', 'gym'], arm: ['am'],
-        hat: ['that', 'what'] },
+        hat: ['that', 'what'], web: ['whip', 'wave'] },
   de: { tee: ['t'], see: ['c'], ski: ['schi'], kuh: ['q'], tau: ['tao'], hai: ['hi'], tor: ['thor'], eis: ['ice'], fee: ['v'],
         reh: ['r', 'ray'], ohr: ['oh'] },
 };
@@ -439,9 +440,14 @@ function readMatches(target, heard, l) {
   // also a soft h the recognizer missed ("at" for hat, longer words only) and an r it imagined before a consonant ("hard")
   const close = s => s === want || (want[0] === 'h' && consonantCount(want) >= 2 && s === want.slice(1))
     || (!want.includes('r') && s.replace(/r(?=[^V])/g, '') === want);
+  // A child's last p/t/k is often not released, so the recognizer guesses it (web heard as "wet"); allowed unless it
+  // wrote another word from the list (cap heard as "cat" is a word he may really have read).
+  const finalStop = s => s.replace(/[ptk]$/, 'T');
+  const otherWords = new Set(WORDS[l].map(([w]) => speechNorm(w)).filter(w => w !== speechNorm(target)));
   return heard.some(text => [...text.split(/\s+/), text.replace(/\s+/g, '')].some(token => {
-    const k = soundKey(token, l);
-    return k === key || alsoOk.has(speechNorm(token)) || (lenient && close(shape(k)));
+    const k = soundKey(token, l), n = speechNorm(token);
+    return k === key || alsoOk.has(n)
+      || (lenient && (close(shape(k)) || (finalStop(shape(k)) === finalStop(want) && !otherWords.has(n))));
   }));
 }
 console.assert(readMatches('bee', ['B'], 'en') && readMatches('Bär', ['der Bär'], 'de') && readMatches('قِطَّة', ['قطه'], 'ar'), 'reading matches');
@@ -452,6 +458,8 @@ console.assert(readMatches('pot', ['put'], 'en') && readMatches('cap', ['cup'], 
 console.assert(!readMatches('cap', ['cat'], 'en') && !readMatches('pig', ['big'], 'en') && !readMatches('sea', ['tea'], 'en'), 'reading rejects other consonants');
 console.assert(['see', 'Sie', 'si', 'C', 'zee', 'Sea.'].every(h => readMatches('sea', [h], 'en')) && readMatches('bee', ['bi'], 'en') && readMatches('See', ['Sie'], 'de'), 'one-consonant words');
 console.assert(!readMatches('Hai', ['ei'], 'de') && !readMatches('eye', ['a'], 'en'), 'no-consonant words stay strict');
+console.assert(['wet', 'wed', 'Webb', 'whip', 'wave', 'vep'].every(h => readMatches('web', [h], 'en')) && !readMatches('cap', ['cat'], 'en') && !readMatches('bat', ['bag'], 'en'), 'final p/t/k');
+console.assert(['pan', 'pin', 'Penn', 'pain', 'pens'].every(h => readMatches('pen', [h], 'en')) && !readMatches('pen', ['pet'], 'en'), 'pen');
 console.assert([['web', 'veb'], ['cow', 'Kau'], ['owl', 'Al'], ['fox', 'Fuchs'], ['ear', 'year'], ['ice', 'eyes']].every(([t, h]) => readMatches(t, [h], 'en')), 'english accent');
 console.assert(readMatches('Reh', ['R'], 'de') && readMatches('Ufo', ['U-F-O'], 'de'), 'german letters and hyphens');
 console.assert(['at', 'hard', 'heart', 'that', 'hot', 'had'].every(h => readMatches('hat', [h], 'en')) && !readMatches('hat', ['cat'], 'en'), 'hat');
@@ -519,17 +527,21 @@ function listen() {
       if (e.error.endsWith('not-allowed')) showNotice(MIC_BLOCKED);
     }
   };
+  // The recognizer needs a moment after the tap before it really listens; a child who speaks at once loses the first
+  // sound ("en" for pen). So the mic turns green with a "ding" only once audio capture has started.
+  const nowListening = () => { if (mic.classList.replace('starting', 'listening')) tone(880, .12, 'sine', 0, .15); };
+  rec.onstart = rec.onaudiostart = nowListening;
   rec.onend = () => {
-    listening = false; mic.classList.remove('listening');
+    listening = false; mic.classList.remove('starting', 'listening');
     if (finished || current !== word || readOk) return;
-    if (!heard.size) { sfx.oops(); shake(mic); return; } // heard nothing: just try again
+    if (!heard.size) { $('#heard').textContent = '👂 …'; sfx.oops(); shake(mic); return; } // heard nothing: just try again
     console.log('heard:', [...heard]);
     $('#heard').textContent = `👂 ${[...heard].at(-1)}`; // what it understood, so a parent can see why it didn't match
     sfx.oops(); shake(mic); stamp('🙈'); say(LANG[lang].retry);
     if (++failedReads >= 3) $('#skip').hidden = false; // never stuck: he may skip (no bananas)
   };
-  listening = true; mic.classList.add('listening');
-  try { rec.start(); } catch { listening = false; mic.classList.remove('listening'); }
+  listening = true; mic.classList.add('starting'); $('#heard').textContent = '';
+  try { rec.start(); } catch { listening = false; mic.classList.remove('starting'); }
 }
 
 // ---------- screens ----------
