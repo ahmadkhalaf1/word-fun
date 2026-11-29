@@ -422,21 +422,20 @@ function soundKey(text, l) {
 }
 function readMatches(target, heard, l) {
   const ok = new Set([target, ...(SOUNDS_LIKE[l]?.[speechNorm(target)] || [])].map(t => soundKey(t, l)));
-  // An accent blurs vowels (pot heard as "put"), so the same consonants are enough, unless the recognizer heard
-  // another word from the list (cup heard as "cap"). Words with one consonant (bee, eye, tea) need a full match.
+  // An accent blurs vowels so much (pot heard as "put", cap as "cup") that speech can only check the consonants;
+  // the handwriting check verifies the exact spelling. Words with one consonant (bee, eye, tea) need a full match.
   const consonants = k => k.replace(/[aeiouyäöü]/g, ''), want = consonants(soundKey(target, l));
-  const otherWords = new Set(WORDS[l].map(([w]) => speechNorm(w)).filter(w => w !== speechNorm(target)));
   return heard.some(text => [...text.split(/\s+/), text.replace(/\s+/g, '')].some(token => {
     const k = soundKey(token, l);
-    return ok.has(k) || (l !== 'ar' && want.length >= 2 && consonants(k) === want && !otherWords.has(speechNorm(token)));
+    return ok.has(k) || (l !== 'ar' && want.length >= 2 && consonants(k) === want);
   }));
 }
 console.assert(readMatches('bee', ['B'], 'en') && readMatches('Bär', ['der Bär'], 'de') && readMatches('قِطَّة', ['قطه'], 'ar'), 'reading matches');
 console.assert(['Rat', 'Wahl', 'Zuck', 'Lock', 'Ur', 'Fus', 'T'].every((h, i) => readMatches(['Rad', 'Wal', 'Zug', 'Lok', 'Uhr', 'Fuß', 'Tee'][i], [h], 'de')), 'german sound-alikes');
 console.assert(readMatches('قِرْد', ['القرد'], 'ar') && readMatches('Ufo', ['U F O'], 'de'), 'article and spelled-out words');
 console.assert(['Kat', 'dock', 'doc', 'dogs', 'pigs', 'B', 'ax', 'pi', 'Kap'].every((h, i) => readMatches(['cat', 'dog', 'dog', 'dog', 'pig', 'bee', 'axe', 'pie', 'cap'][i], [h], 'en')), 'english sound-alikes');
-console.assert(readMatches('pot', ['put'], 'en') && readMatches('cat', ['cut'], 'en') && readMatches('Hut', ['Hat'], 'de'), 'accent vowels');
-console.assert(!readMatches('cup', ['cap'], 'en') && !readMatches('Tor', ['Tür'], 'de') && !readMatches('pig', ['big'], 'en') && !readMatches('tea', ['to'], 'en'), 'reading rejects other words');
+console.assert(readMatches('pot', ['put'], 'en') && readMatches('cap', ['cup'], 'en') && readMatches('Hut', ['Hat'], 'de'), 'accent vowels');
+console.assert(!readMatches('cap', ['cat'], 'en') && !readMatches('pig', ['big'], 'en') && !readMatches('tea', ['to'], 'en'), 'reading rejects other consonants');
 
 // For the parent: Chrome on Android refuses permission prompts while another app draws over the screen.
 const MIC_BLOCKED = '🎤 <b>The microphone is blocked</b>, so reading out loud is skipped for now. '
