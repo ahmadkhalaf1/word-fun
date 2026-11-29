@@ -59,7 +59,7 @@
     filter: blur(3vmin); animation: spin 4s linear infinite;
   }
   .magicWrap.rolling { animation: wobble .22s linear infinite; }
-  .magicWrap.rolling::before { inset: -8vmin; animation-duration: .5s; }
+  .magicWrap.rolling::before { animation-duration: .5s; filter: blur(3vmin) brightness(1.3) saturate(1.5); } /* same size: resizing it made the glow jump */
   .magicWrap.boom { animation: boom .65s ease-in forwards; }
   #magic {
     position: relative; display: grid; place-items: center; padding: 0;
@@ -67,8 +67,9 @@
     border: min(1.6vmin, 14px) solid #fff;
     background: radial-gradient(circle at 35% 30%, #fff7b0, #ffd23f 35%, #ff8c1a 75%);
     box-shadow: 0 1.6vmin 0 #c9560a, 0 3vmin 5vmin #0005;
-    font-size: min(30vmin, 260px); line-height: 1;
+    font-size: min(30vmin, 260px); line-height: 1; overflow: hidden;
   }
+  #reel { display: block; width: 1.25em; height: 1.25em; line-height: 1.25em; text-align: center; } /* every emoji gets the same box */
   #magic:active { transform: translateY(1vmin); box-shadow: 0 .6vmin 0 #c9560a, 0 2vmin 4vmin #0005; }
   #hint { font-size: min(11vmin, 90px); animation: hint 1s ease-in-out infinite; }
 
@@ -88,7 +89,7 @@
   #readGate { position: absolute; inset: 0; display: grid; place-items: center; background: #ffffffd9; }
   #mic { font-size: min(13vmin, 100px); width: 1.6em; height: 1.6em; border-radius: 50%; background: #ff4d6d; color: #fff; box-shadow: 0 .08em 0 #c9184a; animation: pulse 1.4s ease-in-out infinite; }
   #mic.listening { background: #2ecc71; box-shadow: 0 0 0 .15em #2ecc7155; animation-duration: .5s; }
-  #pic { font-size: min(26vmin, 220px); line-height: 1.1; animation: bob 2s ease-in-out infinite; }
+  #pic { display: grid; place-items: center; height: 1.15em; font-size: min(26vmin, 220px); line-height: 1.1; animation: bob 2s ease-in-out infinite; } /* fixed height: ❓ and every emoji take the same space */
   #word { position: relative; font-size: min(13vmin, 110px); line-height: 1.3; background: none; color: #6a3cff; padding: 0; }
   #word small { position: absolute; inset-inline-start: 100%; top: 50%; transform: translateY(-50%); margin-inline-start: .25em; font-size: .45em; }
   #letters { display: flex; gap: 2vmin; }
