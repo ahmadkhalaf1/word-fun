@@ -86,7 +86,8 @@
   #pic.locked { opacity: .45; }
   /* reading first: the word's sound, the hint and writing wait until he has read the word out loud */
   #learn.reading #word small, #learn.reading #tools button { opacity: .35; } /* the word itself stays clear: he has to read it */
-  #readGate { position: absolute; inset: 0; display: grid; place-items: center; background: #ffffffd9; }
+  #readGate { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: #ffffffd9; }
+  #heard { min-height: 1.4em; font-size: clamp(16px, 3vmin, 24px); color: #8a80b8; }
   #mic { font-size: min(13vmin, 100px); width: 1.6em; height: 1.6em; border-radius: 50%; background: #ff4d6d; color: #fff; box-shadow: 0 .08em 0 #c9184a; animation: pulse 1.4s ease-in-out infinite; }
   #mic.listening { background: #2ecc71; box-shadow: 0 0 0 .15em #2ecc7155; animation-duration: .5s; }
   #pic { display: grid; place-items: center; height: 1.15em; font-size: min(26vmin, 220px); line-height: 1.1; animation: bob 2s ease-in-out infinite; } /* fixed height: ❓ and every emoji take the same space */
@@ -164,7 +165,7 @@
     <div id="letters"></div>
   </section>
   <section id="padPanel" class="panel">
-    <div id="padArea"><canvas id="pad"></canvas><div id="readGate" hidden><button id="mic" aria-label="Read the word out loud">🎤</button></div></div>
+    <div id="padArea"><canvas id="pad"></canvas><div id="readGate" hidden><button id="mic" aria-label="Read the word out loud">🎤</button><div id="heard"></div></div></div>
     <div id="tools">
       <button id="help" aria-label="Show me how">💡</button>
       <button id="undo" aria-label="Undo">↩️</button>
@@ -397,19 +398,31 @@ function openAlbum() {
 // ---------- read it first: the word is read out loud before its picture, sound, hint and writing unlock ----------
 const recognizer = () => window.SpeechRecognition || window.webkitSpeechRecognition; // missing in some browsers: reading is skipped
 const SPEECH_LANG = { en: 'en-US', de: 'de-DE', ar: 'ar-SA' };
-// what the recognizer may write for a correctly read short word
+// what the recognizer may write for a correctly read short word (letter names, other spellings)
 const SOUNDS_LIKE = {
   en: { bee: ['b', 'be'], sea: ['see', 'c'], eye: ['i', 'aye'], tea: ['t', 'tee'], pie: ['pi'], ant: ['aunt'], bow: ['bo', 'beau'],
         boy: ['buoy'], sun: ['son'], axe: ['ax'], key: ['quay'], jet: ['jett'] },
-  de: { tee: ['t', 'te'], see: ['c', 'se', 'seh'], ski: ['schi'], uhr: ['ur'], reh: ['re', 'r'], wal: ['wahl'], bad: ['bat'], rad: ['rat'], fee: ['fe'] },
+  de: { tee: ['t'], see: ['c'], ski: ['schi'], kuh: ['q'], tau: ['tao'], hai: ['hi'], tor: ['thor'], eis: ['ice'], fee: ['v'] },
 };
 const speechNorm = s => norm(s).replace(/[.,!?؟،"']/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+// How a word sounds rather than how it is spelled. Single words have no context, so the recognizer often picks a
+// same-sounding spelling: German Rad→Rat, Wal→Wahl, Zug→Zuck, Lok→Lock, Uhr→Ur; Arabic adds an article (القرد).
+function soundKey(text, l) {
+  let k = speechNorm(text);
+  if (l === 'de') k = k.replace(/ph/g, 'f').replace(/v/g, 'f').replace(/ck/g, 'k').replace(/chs|x/g, 'ks').replace(/tz|z/g, 'ts')
+    .replace(/äu|eu/g, 'oi').replace(/ei|ai|ey|ay/g, 'ai').replace(/ä/g, 'e').replace(/([aeiouöü])h/g, '$1').replace(/(.)\1/g, '$1')
+    .replace(/d$/, 't').replace(/g$/, 'k').replace(/b$/, 'p'); // German final consonants sound voiceless
+  if (l === 'ar') k = k.replace(/^ال(?=.{3})/, '');
+  return k;
+}
 function readMatches(target, heard, l) {
-  const want = speechNorm(target), ok = [want, ...(SOUNDS_LIKE[l]?.[want] || [])];
-  return heard.some(text => text.split(/\s+/).some(token => ok.includes(speechNorm(token))));
+  const ok = new Set([target, ...(SOUNDS_LIKE[l]?.[speechNorm(target)] || [])].map(t => soundKey(t, l)));
+  return heard.some(text => [...text.split(/\s+/), text.replace(/\s+/g, '')].some(token => ok.has(soundKey(token, l))));
 }
 console.assert(readMatches('bee', ['B'], 'en') && readMatches('Bär', ['der Bär'], 'de') && readMatches('قِطَّة', ['قطه'], 'ar'), 'reading matches');
-console.assert(!readMatches('cat', ['cut', 'cap'], 'en'), 'reading rejects other words');
+console.assert(['Rat', 'Wahl', 'Zuck', 'Lock', 'Ur', 'Fus', 'T'].every((h, i) => readMatches(['Rad', 'Wal', 'Zug', 'Lok', 'Uhr', 'Fuß', 'Tee'][i], [h], 'de')), 'german sound-alikes');
+console.assert(readMatches('قِرْد', ['القرد'], 'ar') && readMatches('Ufo', ['U F O'], 'de'), 'article and spelled-out words');
+console.assert(!readMatches('cat', ['cut', 'cap'], 'en') && !readMatches('Hut', ['Hat'], 'de'), 'reading rejects other words');
 
 // For the parent: Chrome on Android refuses permission prompts while another app draws over the screen.
 const MIC_BLOCKED = '🎤 <b>The microphone is blocked</b>, so reading out loud is skipped for now. '
@@ -435,6 +448,7 @@ function updatePeekButton() {
 }
 function setReading(locked) {
   readOk = !locked;
+  $('#heard').textContent = '';
   $('#pic').textContent = locked ? '❓' : current[1];
   $('#pic').classList.toggle('locked', locked);
   $('#readGate').hidden = $('#peek').hidden = !locked;
@@ -453,25 +467,32 @@ function peek() {
 function listen() {
   const Recognition = recognizer();
   if (listening || !Recognition) return;
-  const rec = new Recognition(), word = current, mic = $('#mic');
-  rec.lang = SPEECH_LANG[lang]; rec.maxAlternatives = 5; rec.interimResults = false;
+  const rec = new Recognition(), word = current, mic = $('#mic'), heard = new Set();
+  let finished = false;
+  // interim guesses too: the right word often shows up before the final guess "corrects" it to something else
+  rec.lang = SPEECH_LANG[lang]; rec.maxAlternatives = 5; rec.interimResults = true;
   rec.onresult = e => {
-    if (current !== word || readOk) return;
-    const heard = [...e.results[0]].map(alt => alt.transcript);
-    console.log('heard:', heard);
-    if (readMatches(word[0], heard, lang)) return unlockByReading();
-    sfx.oops(); shake(mic); stamp('🙈'); say(LANG[lang].retry);
-    if (++failedReads >= 3) $('#skip').hidden = false; // never stuck: he may skip (no bananas)
+    for (const result of e.results) for (const alt of result) if (alt.transcript.trim()) heard.add(alt.transcript.trim());
+    if (finished || current !== word || readOk || !readMatches(word[0], [...heard], lang)) return;
+    finished = true; rec.abort(); unlockByReading();
   };
   rec.onerror = e => {
     console.warn('speech:', e.error);
     // no microphone, no permission or no internet: reading can't be checked here, so it must not block him
     if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(e.error)) {
-      setReading(false);
+      finished = true; setReading(false);
       if (e.error.endsWith('not-allowed')) showNotice(MIC_BLOCKED);
-    } else { sfx.oops(); shake(mic); } // heard nothing: just try again
+    }
   };
-  rec.onend = () => { listening = false; mic.classList.remove('listening'); };
+  rec.onend = () => {
+    listening = false; mic.classList.remove('listening');
+    if (finished || current !== word || readOk) return;
+    if (!heard.size) { sfx.oops(); shake(mic); return; } // heard nothing: just try again
+    console.log('heard:', [...heard]);
+    $('#heard').textContent = `👂 ${[...heard].at(-1)}`; // what it understood, so a parent can see why it didn't match
+    sfx.oops(); shake(mic); stamp('🙈'); say(LANG[lang].retry);
+    if (++failedReads >= 3) $('#skip').hidden = false; // never stuck: he may skip (no bananas)
+  };
   listening = true; mic.classList.add('listening');
   try { rec.start(); } catch { listening = false; mic.classList.remove('listening'); }
 }
