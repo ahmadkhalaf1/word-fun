@@ -204,9 +204,9 @@ const WORDS = {
        ['جَرَس','🔔'],['عَلَم','🚩']],
 };
 const LANG = {
-  en: { tts: 'en-US', check: 'Check', praise: ['Great!', 'Awesome!', 'Super!', 'Well done!', 'You did it!'], retry: 'Try again!', lines: 'Write on the lines!', capital: 'Start with a capital letter!' },
-  de: { tts: 'de-DE', check: 'Prüfen', praise: ['Super!', 'Toll!', 'Prima!', 'Klasse!', 'Sehr gut!'], retry: 'Versuch es nochmal!', lines: 'Schreib auf den Linien!', capital: 'Schreib den ersten Buchstaben groß!' },
-  ar: { tts: 'ar-SA', check: 'صَحِّحْ', praise: ['أَحْسَنْت!', 'مُمْتاز!', 'رائِع!', 'بْرافو!'], retry: 'حاوِلْ مَرَّةً أُخْرى!', lines: 'اُكْتُبْ عَلى السَّطْر!' },
+  en: { tts: 'en-US', check: 'Check', praise: ['Great!', 'Awesome!', 'Super!', 'Well done!', 'You did it!'], retry: 'Try again!', lines: 'Write on the lines!', doodle: 'Only the letters, no drawings!', capital: 'Start with a capital letter!' },
+  de: { tts: 'de-DE', check: 'Prüfen', praise: ['Super!', 'Toll!', 'Prima!', 'Klasse!', 'Sehr gut!'], retry: 'Versuch es nochmal!', lines: 'Schreib auf den Linien!', doodle: 'Nur die Buchstaben, nichts dazu malen!', capital: 'Schreib den ersten Buchstaben groß!' },
+  ar: { tts: 'ar-SA', check: 'صَحِّحْ', praise: ['أَحْسَنْت!', 'مُمْتاز!', 'رائِع!', 'بْرافو!'], retry: 'حاوِلْ مَرَّةً أُخْرى!', lines: 'اُكْتُبْ عَلى السَّطْر!', doodle: 'اُكْتُبِ الحُروفَ فَقَط!' },
 };
 const AR_NAMES = {
   'ا':'أَلِف','أ':'أَلِف','إ':'أَلِف','آ':'أَلِف','ء':'هَمْزَة','ئ':'هَمْزَة عَلى نَبْرَة','ب':'باء','ت':'تاء','ث':'ثاء','ج':'جيم','ح':'حاء','خ':'خاء','د':'دال','ذ':'ذال',
@@ -541,11 +541,13 @@ function listen() {
     };
     rec.onerror = e => {
       console.warn('speech:', e.error);
-      // no microphone, no permission or no internet: reading can't be checked here, so it must not block him
-      if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(e.error)) {
+      if (finished) return;
+      // Only a mic that can never work (no permission, language missing) skips reading; a glitch (network, audio)
+      // ends the turn like a miss, so an error never unlocks the word by itself.
+      if (['not-allowed', 'service-not-allowed', 'language-not-supported'].includes(e.error)) {
         finished = true; stopListening(); setReading(false);
         if (e.error.endsWith('not-allowed')) showNotice(MIC_BLOCKED);
-      }
+      } else if (['audio-capture', 'network'].includes(e.error)) { finished = true; turnOver(); }
     };
     rec.onend = () => {
       if (finished) return;
@@ -608,9 +610,10 @@ async function listenVosk() {
   const release = () => { if (turn === listenTurn) { listening = false; micBtn.classList.remove('starting', 'listening'); } };
   let input;
   try { input = await micInput(); await input.ctx.resume(); }
-  catch (err) { // no microphone or no permission: reading can't be checked here, so it must not block him
-    console.warn('mic:', err); release(); setReading(false);
-    if (err.name === 'NotAllowedError') showNotice(MIC_BLOCKED);
+  catch (err) {
+    console.warn('mic:', err); release();
+    if (err.name === 'NotAllowedError') { setReading(false); showNotice(MIC_BLOCKED); } // can never work: don't block him
+    else readTurnFailed(heard); // a glitch: try again; an error never passes the word
     return;
   }
   if (turn !== listenTurn || current !== word || readOk || !vosk?.model) { closeMic(); return release(); }
@@ -623,17 +626,27 @@ async function listenVosk() {
     if (stopVoskTurn === stop) stopVoskTurn = null;
   };
   stopVoskTurn = stop;
-  const check = text => {
+  rec.setWords(true);
+  const show = text => {
     if (finished || !text?.trim()) return;
     const clean = text.replace(/\[unk\]/g, '').trim();
     heard.add(clean || '?'); $('#heard').textContent = `👂 ${clean || '?'}`; // live: what it understood ("?" = not one of the words)
-    if (current !== word || readOk) return stop();
-    if (clean && readMatches(word[0], [clean], lang)) { stop(); unlockByReading(); }
   };
-  rec.on('partialresult', m => check(m.result.partial));
-  rec.on('result', m => check(m.result.text));
+  // Only a final answer it is sure of counts. With a word list it must pick some word, and a forced pick
+  // (a child's "gu" scored as a list word) comes with low confidence (.36–.47 in tests; clear words .61–1).
+  const MIN_CONF = .5;
+  rec.on('partialresult', m => show(m.result.partial)); // in-between guesses are only shown, never accepted
+  rec.on('result', m => {
+    show(m.result.text);
+    if (finished) return;
+    if (current !== word || readOk) return stop();
+    const sure = (m.result.result || []).filter(w => w.conf >= MIN_CONF && w.word !== '[unk]').map(w => w.word);
+    if (sure.length && readMatches(word[0], sure, lang)) { stop(); unlockByReading(); }
+  });
   // skip sound while the app itself talks (a letter tile saying "B" must not unlock "bee")
-  input.onAudio = buffer => { if (!finished && !(playing && !playing.paused) && !speechSynthesis.speaking) rec.acceptWaveform(buffer); };
+  // The app's own voice is not his answer; a voice that stalled or failed to load (offline) must not mute the mic.
+  const appSpeaking = () => (playing && !playing.paused && !playing.ended && playing.readyState >= 3) || speechSynthesis.speaking;
+  input.onAudio = buffer => { if (!finished && !appSpeaking()) rec.acceptWaveform(buffer); };
   micBtn.classList.replace('starting', 'listening'); tone(880, .12, 'sine', 0, .15); // speak now
   setTimeout(() => {
     if (finished) return;
@@ -908,6 +921,46 @@ console.assert(inkGroups([[[0, 10], [0, 9], []], [[4, 6], [-5, -4], []], [[20, 3
 const DOTLESS = { i: 'ı', j: 'ȷ', ä: 'a', ö: 'o', ü: 'u', Ä: 'A', Ö: 'O', Ü: 'U' };
 // marks (dots, hamza, umlauts): small next to the main stroke, and floating above its middle or under the baseline
 const isMark = (part, main, baseY) => part.size < .45 * main.size && (part.b < (main.t + main.b) / 2 || part.t > Math.min(main.b, baseY));
+const inkSpan = ([xs, ys]) => ({ size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), t: Math.min(...ys), b: Math.max(...ys) });
+function splitMarks(baseY) {
+  const main = strokes.map(inkSpan).reduce((a, s) => s.size > a.size ? s : a);
+  const marks = strokes.filter(s => isMark(inkSpan(s), main, baseY));
+  return { marks, body: strokes.filter(s => !marks.includes(s)) };
+}
+
+// The small separate strokes a letter may have: dots, umlauts, hamza, and bars/arms that can look like marks.
+// Each mark must sit over a letter that still has one to give (tashkeel counts for its letter); one tiny stray tap
+// is forgiven. Anything else (eyes, faces), or far more strokes than letters need, is drawing, not writing.
+const MARKS = { i: 1, j: 1, t: 1, f: 1, k: 1, x: 1, ä: 2, ö: 2, ü: 2, A: 1, E: 3, F: 2, H: 1, K: 1, T: 1, X: 1, Y: 1, Ä: 3, Ö: 2, Ü: 2,
+  ب: 1, ت: 2, ث: 3, ج: 1, خ: 1, ذ: 1, ز: 1, ش: 3, ض: 1, ظ: 1, غ: 1, ف: 1, ق: 2, ن: 1, ي: 2, ة: 2, ك: 1, أ: 1, إ: 1, آ: 1, ئ: 1, ؤ: 1, ء: 1 };
+function hasDoodles() {
+  const L = lineLayout(pad.clientWidth, pad.clientHeight), letters = [...bare(current[0])];
+  const { marks, body } = splitMarks(L.base);
+  if (body.length > 4 * letters.length + 1) return true;
+  const budget = letters.map(ch => MARKS[ch] || 0);
+  [...current[0]].reduce((i, ch) => { if (bare(ch)) return i + 1; budget[i]++; return i; }, -1);
+  // where each letter lies along his writing, in proportion to where the font puts it (±half a letter of slack);
+  // measured from the word's end, because a lone Arabic letter is much wider than the same letter joined
+  pctx.font = FONT(L.size);
+  const total = pctx.measureText(letters.join('')).width;
+  const edges = letters.map((_, i) => total - pctx.measureText(letters.slice(i).join('')).width).concat(total);
+  const center = i => (edges[i] + edges[i + 1]) / 2;
+  const reach = i => Math.max(edges[i + 1] - edges[i], total / letters.length); // joined Arabic letters can be very narrow
+  const xs = body.flatMap(([x]) => x), left = Math.min(...xs), right = Math.max(...xs);
+  const placed = marks.map(mark => {
+    const mid = (Math.min(...mark[0]) + Math.max(...mark[0])) / 2;
+    return { at: (L.rtl ? right - mid : mid - left) / Math.max(1, right - left) * total, size: inkSpan(mark).size };
+  }).sort((a, b) => a.at - b.at);
+  let taps = 0;
+  for (const { at, size } of placed) {
+    // interval matching: in writing order, each mark goes to the letter in reach whose reach ends first
+    const i = letters.map((_, k) => k).filter(k => budget[k] > 0 && Math.abs(at - center(k)) <= reach(k))
+      .sort((a, b) => center(a) + reach(a) - center(b) - reach(b))[0];
+    if (i !== undefined) budget[i]--;
+    else if (size > .08 * (L.base - L.top) || ++taps > 1) return true;
+  }
+  return false;
+}
 
 // Arabic words break after letters that never join to the next one; kids lift the pen there too.
 const AR_NO_JOIN = 'اأإآدذرزوة';
@@ -931,9 +984,7 @@ const AR_HANGS = 'جحخرزسشصضعغقلمنوىي';
 function offLineBoxes() {
   const L = lineLayout(pad.clientWidth, pad.clientHeight);
   const slack = .2 * (L.base - L.top); // how far a child's letter may miss its line
-  const span = ([xs, ys]) => ({ size: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), t: Math.min(...ys), b: Math.max(...ys) });
-  const main = strokes.map(span).reduce((a, s) => s.size > a.size ? s : a);
-  const body = strokes.filter(s => !isMark(span(s), main, L.base));
+  const { body } = splitMarks(L.base);
   const word = bare(current[0]), units = L.rtl ? arabicPieces(word) : [...word]; // Latin: one letter per group; Arabic: one connected piece
   // Arabic: kids lift the pen between pieces, so one stroke per piece maps straight onto the pieces (right to left),
   // even when a ر/و tail reaches under the next piece. Otherwise strokes that overlap left-to-right are grouped.
@@ -1011,8 +1062,9 @@ async function checkWriting() {
     console.log('handwriting guesses:', guesses);
     const matched = isMatch(current[0], guesses);
     const offLines = matched ? offLineBoxes() : [];
+    const doodles = matched && hasDoodles();
     const capital = matched && (missedCapital(current[0], guesses) || offLines.some(box => box.capital));
-    if (matched && !capital && !offLines.length) {
+    if (matched && !doodles && !capital && !offLines.length) {
       sfx.win(); confetti(260); stamp('🐒'); say(pick(LANG[lang].praise));
       if (!writingRewarded) {
         writingRewarded = true; addStars(2); collectSticker(current[2], current[1]);
@@ -1022,7 +1074,7 @@ async function checkWriting() {
       return;
     }
     if (matched) { lineHint = offLines.length ? offLines : null; redraw(); }
-    lastAdvice = !matched ? { emoji: '🙈', text: LANG[lang].retry } : capital ? { emoji: '🔠', text: LANG[lang].capital } : { emoji: '📏', text: LANG[lang].lines };
+    lastAdvice = !matched ? { emoji: '🙈', text: LANG[lang].retry } : doodles ? { emoji: '🙅', text: LANG[lang].doodle } : capital ? { emoji: '🔠', text: LANG[lang].capital } : { emoji: '📏', text: LANG[lang].lines };
     checkedVersion = inkVersion;
     giveAdvice();
     if (++failedChecks >= 3) $('#skip').hidden = false; // after 3 real tries he may skip (no bananas), so he never gets stuck
