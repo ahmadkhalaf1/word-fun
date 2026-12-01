@@ -526,7 +526,7 @@ function listen() {
   // ("en" for pen). So the mic turns green with a "ding" only once audio capture has started (once per turn).
   const nowListening = () => { if (mic.classList.replace('starting', 'listening')) tone(880, .12, 'sine', 0, .15); };
   const notThisWord = () => current !== word || readOk || turn !== listenTurn;
-  const turnOver = () => { stopListening(); readTurnFailed(heard); };
+  const turnOver = (glitch = false) => { stopListening(); readTurnFailed(heard, glitch); };
   const session = () => {
     rec = activeRec = new Recognition();
     // interim guesses too: the right word often shows up before the final guess "corrects" it to something else
@@ -542,12 +542,13 @@ function listen() {
     rec.onerror = e => {
       console.warn('speech:', e.error);
       if (finished) return;
-      // Only a mic that can never work (no permission, language missing) skips reading; a glitch (network, audio)
-      // ends the turn like a miss, so an error never unlocks the word by itself.
-      if (['not-allowed', 'service-not-allowed', 'language-not-supported'].includes(e.error)) {
+      // Only a mic that can never work (no permission, language missing, no internet at all) skips reading; a glitch
+      // ends the turn as a try, so an error never unlocks the word by itself but ⏭️ still comes after 3.
+      const neverWorks = ['not-allowed', 'service-not-allowed', 'language-not-supported'].includes(e.error) || (e.error === 'network' && !navigator.onLine);
+      if (neverWorks) {
         finished = true; stopListening(); setReading(false);
         if (e.error.endsWith('not-allowed')) showNotice(MIC_BLOCKED);
-      } else if (['audio-capture', 'network'].includes(e.error)) { finished = true; turnOver(); }
+      } else if (['audio-capture', 'network'].includes(e.error)) { finished = true; turnOver(true); }
     };
     rec.onend = () => {
       if (finished) return;
@@ -560,12 +561,13 @@ function listen() {
   listening = true; mic.classList.add('starting'); $('#heard').textContent = '';
   session();
 }
-function readTurnFailed(heard) {
+// A turn counts as a try when it heard something or the mic glitched; silence alone doesn't, so he can't wait for ⏭️.
+function readTurnFailed(heard, glitch = false) {
   const mic = $('#mic');
+  if ((heard.size || glitch) && ++failedReads >= 3) $('#skip').hidden = false; // never stuck: he may skip (no bananas)
   if (!heard.size) { $('#heard').textContent = '👂 …'; sfx.oops(); shake(mic); return; } // heard nothing: tap to try again
   console.log('heard:', [...heard]);
   sfx.oops(); shake(mic); stamp('🙈'); say(LANG[lang].retry);
-  if (++failedReads >= 3) $('#skip').hidden = false; // never stuck: he may skip (no bananas)
 }
 
 // ---------- offline recognition (Vosk) for English and German ----------
@@ -612,8 +614,10 @@ async function listenVosk() {
   try { input = await micInput(); await input.ctx.resume(); }
   catch (err) {
     console.warn('mic:', err); release();
-    if (err.name === 'NotAllowedError') { setReading(false); showNotice(MIC_BLOCKED); } // can never work: don't block him
-    else readTurnFailed(heard); // a glitch: try again; an error never passes the word
+    if (['NotAllowedError', 'NotFoundError'].includes(err.name)) { // no permission or no microphone: can never work, don't block him
+      setReading(false);
+      if (err.name === 'NotAllowedError') showNotice(MIC_BLOCKED);
+    } else readTurnFailed(heard, true); // a glitch: try again; an error never passes the word
     return;
   }
   if (turn !== listenTurn || current !== word || readOk || !vosk?.model) { closeMic(); return release(); }
@@ -800,6 +804,7 @@ function measureFit() {
     [w, w[0].toUpperCase() + w.slice(1)].map(form => m(bare(form)).width / 100 * scale[l])))); // either first-letter form fits
   return { asc, xh, desc, scale, widest };
 }
+const penWidth = h => Math.max(6, h / 50);
 function lineLayout(w, h) {
   const F = fontFit ||= measureFit(), rtl = lang === 'ar';
   const margin = Math.max(28, w * .06), gap = 36, room = h * .18, bottomEdge = h * .95;
@@ -843,7 +848,7 @@ function redraw() {
       pctx.fillText('✏️', L.textX + L.dir * shown, L.base);
     }
   }
-  pctx.strokeStyle = '#3b2bd1'; pctx.lineWidth = Math.max(6, h / 50); pctx.lineCap = pctx.lineJoin = 'round';
+  pctx.strokeStyle = '#3b2bd1'; pctx.lineWidth = penWidth(h); pctx.lineCap = pctx.lineJoin = 'round';
   for (const [xs, ys] of strokes) {
     pctx.beginPath(); pctx.moveTo(xs[0], ys[0]);
     for (let i = 1; i < xs.length; i++) pctx.lineTo(xs[i], ys[i]);
@@ -928,15 +933,17 @@ function splitMarks(baseY) {
   return { marks, body: strokes.filter(s => !marks.includes(s)) };
 }
 
-// The small separate strokes a letter may have: dots, umlauts, hamza, and bars/arms that can look like marks.
-// Each mark must sit over a letter that still has one to give (tashkeel counts for its letter); one tiny stray tap
-// is forgiven. Anything else (eyes, faces), or far more strokes than letters need, is drawing, not writing.
-const MARKS = { i: 1, j: 1, t: 1, f: 1, k: 1, x: 1, ä: 2, ö: 2, ü: 2, A: 1, E: 3, F: 2, H: 1, K: 1, T: 1, X: 1, Y: 1, Ä: 3, Ö: 2, Ü: 2,
+// The floating marks a letter has: dots, umlauts, hamza. A small stroke touching the ink (t's bar, r's hook) is part
+// of a letter. Each floating mark must sit over a letter that still has one to give (tashkeel counts for its letter);
+// one tiny stray tap is forgiven. Anything else (eyes, faces), or far more strokes than letters need, is drawing.
+const MARKS = { i: 1, j: 1, ä: 2, ö: 2, ü: 2, Ä: 2, Ö: 2, Ü: 2,
   ب: 1, ت: 2, ث: 3, ج: 1, خ: 1, ذ: 1, ز: 1, ش: 3, ض: 1, ظ: 1, غ: 1, ف: 1, ق: 2, ن: 1, ي: 2, ة: 2, ك: 1, أ: 1, إ: 1, آ: 1, ئ: 1, ؤ: 1, ء: 1 };
 function hasDoodles() {
   const L = lineLayout(pad.clientWidth, pad.clientHeight), letters = [...bare(current[0])];
-  const { marks, body } = splitMarks(L.base);
+  const split = splitMarks(L.base), body = split.body;
   if (body.length > 4 * letters.length + 1) return true;
+  const inkPts = body.flatMap(([xs, ys]) => xs.map((x, i) => [x, ys[i]])), near = 1.5 * penWidth(pad.clientHeight);
+  const marks = split.marks.filter(([xs, ys]) => !xs.some((x, i) => inkPts.some(([px, py]) => Math.hypot(px - x, py - ys[i]) <= near)));
   const budget = letters.map(ch => MARKS[ch] || 0);
   [...current[0]].reduce((i, ch) => { if (bare(ch)) return i + 1; budget[i]++; return i; }, -1);
   // where each letter lies along his writing, in proportion to where the font puts it (±half a letter of slack);
